@@ -1,0 +1,87 @@
+{
+  "contractVersion": "1.0.0",
+  "service": "WorkSphere Integration Tools",
+  "transport": "REST",
+  "authentication": {
+    "type": "Bearer JWT",
+    "required": true,
+    "activeOrganizationMembership": true
+  },
+  "discovery": {
+    "method": "GET",
+    "path": "/api/v1/organizations/{organizationId}/integration-tools"
+  },
+  "execution": {
+    "method": "POST",
+    "path": "/api/v1/organizations/{organizationId}/integration-tools/execute"
+  },
+  "tools": [
+    {
+      "name": "get_project_tasks",
+      "description": "Retrieve tasks and subtasks within an authorized organization project.",
+      "readOnly": true,
+      "sideEffects": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parentTaskId": {
+            "type": ["string", "null"]
+          }
+        },
+        "required": ["projectId"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["toolName", "success", "data"],
+        "properties": {
+          "toolName": {
+            "const": "get_project_tasks"
+          },
+          "success": {
+            "const": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      },
+      "exampleArguments": {
+        "projectId": "project-demo-001",
+        "parentTaskId": null
+      },
+      "authorization": {
+        "organizationContextSource": "Authenticated route membership",
+        "tenantScopedProjectLookup": true,
+        "activeMembershipRequired": true
+      }
+    }
+  ],
+  "errors": {
+    "400": "Invalid tool arguments",
+    "401": "Authentication required",
+    "403": "Active organization membership required",
+    "404": "Unknown tool or unavailable resource",
+    "500": "Unexpected service failure"
+  },
+  "safetyPolicy": {
+    "arbitraryToolExecution": false,
+    "destructiveToolsAvailable": false,
+    "humanApprovalRequiredForFutureWriteTools": true,
+    "configuredAssistantToolCallLimit": 5
+  },
+  "limitations": [
+    "REST tool contract, not a complete MCP server implementation.",
+    "Tool output currently follows the task service response.",
+    "Output field minimization requires further implementation.",
+    "The assistant tool call limit is a configured policy, not a limit enforced by this REST endpoint."
+  ]
+}

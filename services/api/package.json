@@ -16,7 +16,9 @@
     "validate:prompts": "node scripts/validate-prompts.cjs",
     "eval:dataset": "node evals/validate-dataset.cjs",
     "test:tools": "vitest run src/services/__tests__/integration-tools.service.test.ts",
-    "eval:behavior": "node evals/run-behavioral-evals.cjs"
+    "eval:behavior": "node evals/run-behavioral-evals.cjs",
+    "docs:generate": "node scripts/generate-api-docs.cjs",
+    "docs:validate": "node scripts/validate-api-docs.cjs"
   },
   "dependencies": {
     "@prisma/client": "^6.0.0",
@@ -30,14 +32,17 @@
     "ioredis": "^6.2.0",
     "jsonwebtoken": "^9.0.3",
     "socket.io": "^4.8.4",
+    "swagger-ui-express": "^5.0.1",
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@apidevtools/swagger-parser": "^12.1.0",
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.0.0",
+    "@types/swagger-ui-express": "^4.1.8",
     "prisma": "^6.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.0.0",

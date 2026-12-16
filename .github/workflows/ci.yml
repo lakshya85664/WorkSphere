@@ -113,6 +113,33 @@ jobs:
       - name: Run backend tests
         run: npm test
 
+      # ========================================
+      # ASSESSMENT 13 - API DOCUMENTATION
+      # ========================================
+
+      - name: Generate API documentation
+        run: npm run docs:generate
+
+      - name: Validate OpenAPI and tool contracts
+        run: npm run docs:validate
+
+      - name: Verify generated documentation is synchronized
+        working-directory: .
+        run: |
+          git diff --exit-code -- docs/api/openapi.json
+          git diff --exit-code -- docs/postman
+          git diff --exit-code -- services/api/src/docs/openapi.ts
+
+      - name: Upload API documentation artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: worksphere-api-documentation
+          path: |
+            docs/api/openapi.json
+            docs/api/agent-tool-contracts.json
+            docs/postman/*.json
+          if-no-files-found: error
+
       - name: Backend validation summary
         run: |
           echo "## Backend Validation" >> "$GITHUB_STEP_SUMMARY"
@@ -120,6 +147,11 @@ jobs:
           echo "- Database migrations applied" >> "$GITHUB_STEP_SUMMARY"
           echo "- TypeScript compilation passed" >> "$GITHUB_STEP_SUMMARY"
           echo "- Backend tests passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- OpenAPI specification validated" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Agent tool contracts validated" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Postman collection inventory validated" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Generated documentation synchronized" >> "$GITHUB_STEP_SUMMARY"
+          echo "- API documentation artifacts uploaded" >> "$GITHUB_STEP_SUMMARY"
 
 
   # ==========================================
@@ -288,6 +320,7 @@ jobs:
           echo "- Prompt registry validated" >> "$GITHUB_STEP_SUMMARY"
           echo "- Tool allowlist validated" >> "$GITHUB_STEP_SUMMARY"
           echo "- Safety configuration validated" >> "$GITHUB_STEP_SUMMARY"
+          echo "- AI evaluation dataset validated" >> "$GITHUB_STEP_SUMMARY"
           echo "- Unsafe configuration rejection verified" >> "$GITHUB_STEP_SUMMARY"
 
 
@@ -419,3 +452,9 @@ jobs:
 
           echo "## WorkSphere Quality Gate" >> "$GITHUB_STEP_SUMMARY"
           echo "All application validation jobs passed." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Backend and database validation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Frontend validation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Python analytics validation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- AI prompt and dataset validation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- API documentation validation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Docker build validation passed" >> "$GITHUB_STEP_SUMMARY"

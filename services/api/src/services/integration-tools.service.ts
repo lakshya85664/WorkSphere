@@ -17,7 +17,7 @@ export class IntegrationToolError extends Error {
 const getProjectTasksSchema = z.object({
   projectId: z.string().min(1, "Project ID is required"),
   parentTaskId: z.string().nullable().optional(),
-});
+}).strict();
 
 // Tool definitions exposed to AI agents
 export const integrationToolDefinitions = [

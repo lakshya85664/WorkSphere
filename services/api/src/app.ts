@@ -1,13 +1,12 @@
-
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 
 import { env } from "./config/env";
+
 import healthRoutes from "./routes/health.routes";
 import authRoutes from "./routes/auth.routes";
-import { errorHandler } from "./middleware/error-handler";
 import organizationRoutes from "./routes/organization.routes";
 import teamRoutes from "./routes/team.routes";
 import invitationRoutes from "./routes/invitation.routes";
@@ -22,7 +21,14 @@ import integrationRoutes from "./routes/integration.routes";
 import webhookRoutes from "./routes/webhook.routes";
 import integrationToolsRoutes from "./routes/integration-tools.routes";
 
+import swaggerRoutes from "./docs/swagger";
+
+import { errorHandler } from "./middleware/error-handler";
+
 const app = express();
+
+// API documentation has its own security headers.
+app.use("/api/docs", swaggerRoutes);
 
 // Security headers
 app.use(helmet());
@@ -50,25 +56,42 @@ app.get("/", (_req, res) => {
 
 // API routes
 app.use("/api/v1/health", healthRoutes);
+
 app.use("/api/v1/auth", authRoutes);
+
 app.use("/api/v1/organizations", organizationRoutes);
+
 app.use("/api/v1", teamRoutes);
+
 app.use("/api/v1/invitations", invitationRoutes);
+
 app.use("/api/v1", projectRoutes);
+
 app.use("/api/v1", milestoneRoutes);
+
 app.use("/api/v1", taskRoutes);
+
 app.use("/api/v1", commentRoutes);
+
 app.use("/api/v1", activityRoutes);
-app.use("/api/v1/organizations/:organizationId/notifications", notificationRoutes);
+
+app.use(
+  "/api/v1/organizations/:organizationId/notifications",
+  notificationRoutes
+);
+
 app.use("/api/v1/queue", queueRoutes);
+
 app.use(
   "/api/v1/organizations/:organizationId/integrations",
   integrationRoutes
 );
+
 app.use(
   "/api/v1/organizations/:organizationId/webhooks",
   webhookRoutes
 );
+
 app.use(
   "/api/v1/organizations/:organizationId/integration-tools",
   integrationToolsRoutes
@@ -82,9 +105,7 @@ app.use((_req, res) => {
   });
 });
 
-
-
-// Centralized error handler (must be last)
+// Centralized error handler
 app.use(errorHandler);
 
 export default app;
