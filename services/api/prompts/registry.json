@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "1.0.0",
+  "prompts": [
+    {
+      "id": "worksphere-project-assistant",
+      "version": "1.0.0",
+      "path": "v1/project-assistant.json",
+      "status": "draft"
+    }
+  ]
+}
