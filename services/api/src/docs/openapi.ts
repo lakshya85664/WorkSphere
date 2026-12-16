@@ -18,6 +18,10 @@ export const openApiSpecification = {
       "description": "activity API operations"
     },
     {
+      "name": "assistant",
+      "description": "assistant API operations"
+    },
+    {
       "name": "auth",
       "description": "auth API operations"
     },
@@ -2894,6 +2898,59 @@ export const openApiSpecification = {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ToolExecutionRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/assistant/ask": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "POST /api/v1/organizations/{organizationId}/assistant/ask",
+        "operationId": "post__api_v1_organizations__organizationId__assistant_ask",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "description": "organizationId identifier",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "500": {
+            "description": "Internal server error"
+          },
+          "2XX": {
+            "description": "Successful operation"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "description": "Generic request body. Refer to the controller and validation schema for exact fields.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
               }
             }
           }

@@ -29,6 +29,7 @@ import {
 import { useOrganization } from "@/context/organization-context";
 import { useTaskRealtime } from "@/hooks/use-task-realtime";
 import ProjectAnalyticsPanel from "@/components/analytics/project-analytics-panel";
+import ProjectAssistant from "@/components/assistant/project-assistant";
 
 type Project = ApiProject & {
   _count?: { milestones: number; tasks: number };
@@ -710,7 +711,17 @@ export default function ProjectDetailsPage() {
           );
         })}
       </section>
-            <ProjectAnalyticsPanel projectId={projectId} />
+            <>
+  <ProjectAnalyticsPanel projectId={projectId} />
+
+  {organizationId && (
+    <ProjectAssistant
+      key={`${organizationId}:${projectId}`}
+      organizationId={organizationId}
+      projectId={projectId}
+    />
+  )}
+</>
 
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
