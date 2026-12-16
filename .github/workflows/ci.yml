@@ -247,6 +247,17 @@ jobs:
       - name: Validate versioned prompts
         run: node services/api/scripts/validate-prompts.cjs
 
+      - name: Validate AI evaluation dataset
+        run: node services/api/evals/validate-dataset.cjs
+
+      - name: Upload AI evaluation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-dataset-validation
+          path: services/api/evals/reports/dataset-validation.json
+          if-no-files-found: ignore
+
       - name: Verify unsafe prompt rejection
         shell: bash
         run: |
