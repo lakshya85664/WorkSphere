@@ -19,7 +19,11 @@ import Header from "@/components/layout/header";
 import AuthGuard from "@/components/auth-guard";
 import OrganizationSwitcher from "@/components/organization-switcher";
 import { useOrganization } from "@/context/organization-context";
-import { apiRequest, type Project as ApiProject } from "@/lib/api";
+import {
+  apiRequest,
+  isTaskConflict,
+  type Project as ApiProject,
+} from "@/lib/api";
 import { useTaskRealtime } from "@/hooks/use-task-realtime";
 
 // ==========================================
@@ -37,6 +41,7 @@ type TaskPriority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
 
 type DashboardTask = {
   id: string;
+  version: number;
   title: string;
   description: string | null;
   status: TaskStatus;
@@ -250,20 +255,26 @@ function TasksContent() {
       setError("");
       setSuccess("");
 
-      await apiRequest<{ task: DashboardTask }>(
+      const response = await apiRequest<{ task: DashboardTask }>(
         `/organizations/${organizationId}/projects/${task.projectId}/tasks/${task.id}`,
         {
           method: "PATCH",
           body: JSON.stringify({
             status: newStatus,
+            expectedVersion: task.version,
           }),
         }
       );
 
       setTasks((currentTasks) =>
         currentTasks.map((item) =>
-          item.id === task.id
-            ? { ...item, status: newStatus }
+          item.id === task.id &&
+          item.version <= response.task.version
+            ? {
+                ...item,
+                ...response.task,
+                projectName: item.projectName,
+              }
             : item
         )
       );
@@ -271,6 +282,16 @@ function TasksContent() {
       setSuccess(`"${task.title}" status updated successfully.`);
     } catch (err) {
       console.error("Task status update failed:", err);
+
+      if (isTaskConflict(err)) {
+        await loadTasks();
+
+        setError(
+          "This task was changed by another user. " +
+          "Review the current task and try again."
+        );
+        return;
+      }
 
       setError(
         err instanceof Error

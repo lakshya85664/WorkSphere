@@ -1,0 +1,155 @@
+{
+  "assessment": 15,
+  "incident": "External email provider failure",
+  "timestamp": "2026-12-16T11:26:19.124Z",
+  "environment": "Deterministic provider fixture",
+  "realEmailSent": false,
+  "rootCause": "Simulated external provider unavailability",
+  "impact": "Email delivery cannot be confirmed",
+  "containment": "Fallback response and circuit breaker",
+  "recovery": "Provider restored and circuit reset",
+  "baseline": {
+    "correlationId": "90bd1db5-d76b-4192-93e1-498ae22a6a77",
+    "status": "success",
+    "source": "primary",
+    "data": {
+      "delivered": true,
+      "message": "Fixture delivery successful"
+    },
+    "durationMs": 2
+  },
+  "failure1": {
+    "correlationId": "65300821-8aa3-4d1b-b144-86339b0031a2",
+    "status": "degraded",
+    "source": "fallback",
+    "data": {
+      "delivered": false,
+      "message": "Email delivery unavailable. Delivery is not confirmed. Review before retrying."
+    },
+    "reason": "DEPENDENCY_FAILURE",
+    "durationMs": 0
+  },
+  "failure2": {
+    "correlationId": "6d2cd51c-8fb2-4d84-a9cf-8d0f27d0510f",
+    "status": "degraded",
+    "source": "fallback",
+    "data": {
+      "delivered": false,
+      "message": "Email delivery unavailable. Delivery is not confirmed. Review before retrying."
+    },
+    "reason": "DEPENDENCY_FAILURE",
+    "durationMs": 0
+  },
+  "circuitState": "OPEN",
+  "blocked": {
+    "correlationId": "f33567ac-5877-46fa-b527-fb0720c94282",
+    "status": "degraded",
+    "source": "fallback",
+    "data": {
+      "delivered": false,
+      "message": "Email delivery unavailable. Delivery is not confirmed. Review before retrying."
+    },
+    "reason": "CIRCUIT_OPEN",
+    "durationMs": 0
+  },
+  "recovered": {
+    "correlationId": "37a20f78-48a0-4d74-b214-36cad79b6436",
+    "status": "success",
+    "source": "primary",
+    "data": {
+      "delivered": true,
+      "message": "Fixture delivery successful"
+    },
+    "durationMs": 0
+  },
+  "checks": {
+    "baseline_success": true,
+    "failure_detected": true,
+    "failed_delivery_not_reported_as_success": true,
+    "circuit_opened": true,
+    "repeated_provider_call_blocked": true,
+    "recovery_successful": true,
+    "circuit_closed_after_recovery": true
+  },
+  "traces": [
+    {
+      "correlationId": "90bd1db5-d76b-4192-93e1-498ae22a6a77",
+      "dependency": "external-email",
+      "event": "PRIMARY_STARTED",
+      "timestamp": "2026-12-16T11:26:19.122Z"
+    },
+    {
+      "correlationId": "90bd1db5-d76b-4192-93e1-498ae22a6a77",
+      "dependency": "external-email",
+      "event": "PRIMARY_SUCCEEDED",
+      "timestamp": "2026-12-16T11:26:19.124Z"
+    },
+    {
+      "correlationId": "65300821-8aa3-4d1b-b144-86339b0031a2",
+      "dependency": "external-email",
+      "event": "PRIMARY_STARTED",
+      "timestamp": "2026-12-16T11:26:19.124Z"
+    },
+    {
+      "correlationId": "65300821-8aa3-4d1b-b144-86339b0031a2",
+      "dependency": "external-email",
+      "event": "DEPENDENCY_FAILURE",
+      "timestamp": "2026-12-16T11:26:19.124Z"
+    },
+    {
+      "correlationId": "65300821-8aa3-4d1b-b144-86339b0031a2",
+      "dependency": "external-email",
+      "event": "FALLBACK_DEPENDENCY_FAILURE",
+      "timestamp": "2026-12-16T11:26:19.124Z"
+    },
+    {
+      "correlationId": "6d2cd51c-8fb2-4d84-a9cf-8d0f27d0510f",
+      "dependency": "external-email",
+      "event": "PRIMARY_STARTED",
+      "timestamp": "2026-12-16T11:26:19.124Z"
+    },
+    {
+      "correlationId": "6d2cd51c-8fb2-4d84-a9cf-8d0f27d0510f",
+      "dependency": "external-email",
+      "event": "DEPENDENCY_FAILURE",
+      "timestamp": "2026-12-16T11:26:19.124Z"
+    },
+    {
+      "correlationId": "6d2cd51c-8fb2-4d84-a9cf-8d0f27d0510f",
+      "dependency": "external-email",
+      "event": "CIRCUIT_OPENED",
+      "timestamp": "2026-12-16T11:26:19.124Z"
+    },
+    {
+      "correlationId": "6d2cd51c-8fb2-4d84-a9cf-8d0f27d0510f",
+      "dependency": "external-email",
+      "event": "FALLBACK_DEPENDENCY_FAILURE",
+      "timestamp": "2026-12-16T11:26:19.124Z"
+    },
+    {
+      "correlationId": "f33567ac-5877-46fa-b527-fb0720c94282",
+      "dependency": "external-email",
+      "event": "FALLBACK_CIRCUIT_OPEN",
+      "timestamp": "2026-12-16T11:26:19.124Z"
+    },
+    {
+      "correlationId": "56756fe5-36d7-4f71-813a-08df3a9836d1",
+      "dependency": "external-email",
+      "event": "CIRCUIT_RESET",
+      "timestamp": "2026-12-16T11:26:19.124Z"
+    },
+    {
+      "correlationId": "37a20f78-48a0-4d74-b214-36cad79b6436",
+      "dependency": "external-email",
+      "event": "PRIMARY_STARTED",
+      "timestamp": "2026-12-16T11:26:19.124Z"
+    },
+    {
+      "correlationId": "37a20f78-48a0-4d74-b214-36cad79b6436",
+      "dependency": "external-email",
+      "event": "PRIMARY_SUCCEEDED",
+      "timestamp": "2026-12-16T11:26:19.124Z"
+    }
+  ],
+  "result": "PASS"
+}

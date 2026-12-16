@@ -1,0 +1,44 @@
+{
+  "assessment": 15,
+  "test": "Task transaction consistency",
+  "timestamp": "2026-12-16T11:17:14.028683+00:00",
+  "task": {
+    "id": "cmxq10n4h0005lf37pldgkgro",
+    "title": "Assessment 15 - Concurrency Test",
+    "status": "IN_PROGRESS",
+    "version": 2
+  },
+  "activity": [
+    {
+      "action": "ASSIGNED",
+      "description": "Task \"Assessment 15 - Concurrency Test\" created",
+      "createdAt": "2026-12-16T11:07:37.374"
+    },
+    {
+      "action": "STATUS_CHANGED",
+      "description": "Task \"Assessment 15 - Concurrency Test\" updated",
+      "createdAt": "2026-12-16T11:11:56.591"
+    }
+  ],
+  "audit": [
+    {
+      "action": "TASK_CREATED",
+      "resourceType": "TASK",
+      "createdAt": "2026-12-16T11:07:37.378"
+    },
+    {
+      "action": "TASK_UPDATED",
+      "resourceType": "TASK",
+      "createdAt": "2026-12-16T11:11:56.595"
+    }
+  ],
+  "notifications": [],
+  "checks": {
+    "correct_task_version": true,
+    "winning_status_preserved": true,
+    "exactly_two_activity_records": true,
+    "exactly_two_audit_records": true,
+    "no_duplicate_assignment_notification": true
+  },
+  "result": "PASS"
+}

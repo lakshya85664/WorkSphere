@@ -1,0 +1,199 @@
+{
+  "assessment": 15,
+  "incident": "AI provider outage and recovery",
+  "timestamp": "2026-12-16T11:26:19.128Z",
+  "environment": "Deterministic provider fixture",
+  "liveModelUsed": false,
+  "rootCause": "Simulated AI provider unavailability",
+  "impact": "AI-generated project summary unavailable",
+  "containment": "Circuit breaker, fallback and disable switch",
+  "recovery": "Provider restored and capability re-enabled",
+  "baseline": {
+    "correlationId": "41727520-a3af-44d2-9901-593d1bf5521f",
+    "status": "success",
+    "source": "primary",
+    "data": {
+      "answer": "Fixture project summary",
+      "available": true,
+      "sources": [
+        "fixture-task-1"
+      ]
+    },
+    "durationMs": 0
+  },
+  "failure1": {
+    "correlationId": "5c4a97ba-8a40-4bb5-8c2e-4a8356be3a0f",
+    "status": "degraded",
+    "source": "fallback",
+    "data": {
+      "answer": "The AI assistant is temporarily unavailable. Continue using WorkSphere project and task features.",
+      "available": false,
+      "sources": []
+    },
+    "reason": "DEPENDENCY_FAILURE",
+    "durationMs": 0
+  },
+  "failure2": {
+    "correlationId": "7e860002-282a-400d-833b-b02c953753c7",
+    "status": "degraded",
+    "source": "fallback",
+    "data": {
+      "answer": "The AI assistant is temporarily unavailable. Continue using WorkSphere project and task features.",
+      "available": false,
+      "sources": []
+    },
+    "reason": "DEPENDENCY_FAILURE",
+    "durationMs": 1
+  },
+  "circuitState": "OPEN",
+  "blocked": {
+    "correlationId": "318d15d3-1d49-402b-8205-e34986bc6495",
+    "status": "degraded",
+    "source": "fallback",
+    "data": {
+      "answer": "The AI assistant is temporarily unavailable. Continue using WorkSphere project and task features.",
+      "available": false,
+      "sources": []
+    },
+    "reason": "CIRCUIT_OPEN",
+    "durationMs": 0
+  },
+  "disabled": {
+    "correlationId": "4de5a02d-f177-4f74-8448-bc0418da5452",
+    "status": "degraded",
+    "source": "fallback",
+    "data": {
+      "answer": "The AI assistant is temporarily unavailable. Continue using WorkSphere project and task features.",
+      "available": false,
+      "sources": []
+    },
+    "reason": "DISABLED",
+    "durationMs": 0
+  },
+  "recovered": {
+    "correlationId": "ba586cdd-e264-47cd-b310-e473afdba736",
+    "status": "success",
+    "source": "primary",
+    "data": {
+      "answer": "Fixture project summary",
+      "available": true,
+      "sources": [
+        "fixture-task-1"
+      ]
+    },
+    "durationMs": 0
+  },
+  "checks": {
+    "baseline_success": true,
+    "outage_detected": true,
+    "fallback_marked_unavailable": true,
+    "no_fabricated_fallback_sources": true,
+    "circuit_opened": true,
+    "repeated_provider_call_blocked": true,
+    "capability_disabled": true,
+    "recovery_successful": true,
+    "recovery_sources_present": true,
+    "circuit_closed_after_recovery": true,
+    "correlation_trace_present": true,
+    "disable_event_recorded": true
+  },
+  "traces": [
+    {
+      "correlationId": "41727520-a3af-44d2-9901-593d1bf5521f",
+      "dependency": "ai-provider",
+      "event": "PRIMARY_STARTED",
+      "timestamp": "2026-12-16T11:26:19.127Z"
+    },
+    {
+      "correlationId": "41727520-a3af-44d2-9901-593d1bf5521f",
+      "dependency": "ai-provider",
+      "event": "PRIMARY_SUCCEEDED",
+      "timestamp": "2026-12-16T11:26:19.127Z"
+    },
+    {
+      "correlationId": "5c4a97ba-8a40-4bb5-8c2e-4a8356be3a0f",
+      "dependency": "ai-provider",
+      "event": "PRIMARY_STARTED",
+      "timestamp": "2026-12-16T11:26:19.127Z"
+    },
+    {
+      "correlationId": "5c4a97ba-8a40-4bb5-8c2e-4a8356be3a0f",
+      "dependency": "ai-provider",
+      "event": "DEPENDENCY_FAILURE",
+      "timestamp": "2026-12-16T11:26:19.127Z"
+    },
+    {
+      "correlationId": "5c4a97ba-8a40-4bb5-8c2e-4a8356be3a0f",
+      "dependency": "ai-provider",
+      "event": "FALLBACK_DEPENDENCY_FAILURE",
+      "timestamp": "2026-12-16T11:26:19.127Z"
+    },
+    {
+      "correlationId": "7e860002-282a-400d-833b-b02c953753c7",
+      "dependency": "ai-provider",
+      "event": "PRIMARY_STARTED",
+      "timestamp": "2026-12-16T11:26:19.127Z"
+    },
+    {
+      "correlationId": "7e860002-282a-400d-833b-b02c953753c7",
+      "dependency": "ai-provider",
+      "event": "DEPENDENCY_FAILURE",
+      "timestamp": "2026-12-16T11:26:19.128Z"
+    },
+    {
+      "correlationId": "7e860002-282a-400d-833b-b02c953753c7",
+      "dependency": "ai-provider",
+      "event": "CIRCUIT_OPENED",
+      "timestamp": "2026-12-16T11:26:19.128Z"
+    },
+    {
+      "correlationId": "7e860002-282a-400d-833b-b02c953753c7",
+      "dependency": "ai-provider",
+      "event": "FALLBACK_DEPENDENCY_FAILURE",
+      "timestamp": "2026-12-16T11:26:19.128Z"
+    },
+    {
+      "correlationId": "318d15d3-1d49-402b-8205-e34986bc6495",
+      "dependency": "ai-provider",
+      "event": "FALLBACK_CIRCUIT_OPEN",
+      "timestamp": "2026-12-16T11:26:19.128Z"
+    },
+    {
+      "correlationId": "ee6df211-632f-440b-ab05-34feea02af65",
+      "dependency": "ai-provider",
+      "event": "CAPABILITY_DISABLED",
+      "timestamp": "2026-12-16T11:26:19.128Z"
+    },
+    {
+      "correlationId": "4de5a02d-f177-4f74-8448-bc0418da5452",
+      "dependency": "ai-provider",
+      "event": "FALLBACK_DISABLED",
+      "timestamp": "2026-12-16T11:26:19.128Z"
+    },
+    {
+      "correlationId": "dd4e1c0d-004c-40fd-97ca-b4abb8b0a4b6",
+      "dependency": "ai-provider",
+      "event": "CAPABILITY_ENABLED",
+      "timestamp": "2026-12-16T11:26:19.128Z"
+    },
+    {
+      "correlationId": "5a81e796-e677-4a8f-8a57-80d2f26fdcda",
+      "dependency": "ai-provider",
+      "event": "CIRCUIT_RESET",
+      "timestamp": "2026-12-16T11:26:19.128Z"
+    },
+    {
+      "correlationId": "ba586cdd-e264-47cd-b310-e473afdba736",
+      "dependency": "ai-provider",
+      "event": "PRIMARY_STARTED",
+      "timestamp": "2026-12-16T11:26:19.128Z"
+    },
+    {
+      "correlationId": "ba586cdd-e264-47cd-b310-e473afdba736",
+      "dependency": "ai-provider",
+      "event": "PRIMARY_SUCCEEDED",
+      "timestamp": "2026-12-16T11:26:19.128Z"
+    }
+  ],
+  "result": "PASS"
+}
