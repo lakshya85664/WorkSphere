@@ -1,0 +1,460 @@
+name: WorkSphere CI Pipeline
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - "feature/**"
+      - "fix/**"
+
+  pull_request:
+    branches:
+      - main
+      - develop
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worksphere-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # ==========================================
+  # BACKEND VALIDATION
+  # ==========================================
+
+  backend:
+    name: Backend Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+
+        env:
+          POSTGRES_USER: worksphere_ci
+          POSTGRES_PASSWORD: worksphere_ci_password
+          POSTGRES_DB: worksphere_ci
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U worksphere_ci -d worksphere_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+
+        ports:
+          - 6379:6379
+
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      NODE_ENV: test
+      PORT: 4000
+      DATABASE_URL: postgresql://worksphere_ci:worksphere_ci_password@localhost:5432/worksphere_ci?schema=public
+      REDIS_URL: redis://localhost:6379
+      FRONTEND_URL: http://localhost:3000
+      JWT_ACCESS_EXPIRES_IN: 15m
+      REFRESH_TOKEN_EXPIRES_DAYS: 7
+
+    defaults:
+      run:
+        working-directory: services/api
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: services/api/package-lock.json
+
+      - name: Generate temporary CI secrets
+        run: |
+          echo "JWT_ACCESS_SECRET=$(openssl rand -hex 48)" >> "$GITHUB_ENV"
+          echo "WEBHOOK_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate Prisma schema
+        run: npx prisma validate
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Apply database migrations
+        run: npx prisma migrate deploy
+
+      - name: TypeScript validation
+        run: npm run lint
+
+      - name: Build backend
+        run: npm run build
+
+      - name: Run backend tests
+        run: npm test
+
+      # ========================================
+      # ASSESSMENT 13 - API DOCUMENTATION
+      # ========================================
+
+      - name: Generate API documentation
+        run: npm run docs:generate
+
+      - name: Validate OpenAPI and tool contracts
+        run: npm run docs:validate
+
+      - name: Verify generated documentation is synchronized
+        working-directory: .
+        run: |
+          git diff --exit-code -- docs/api/openapi.json
+          git diff --exit-code -- docs/postman
+          git diff --exit-code -- services/api/src/docs/openapi.ts
+
+      - name: Upload API documentation artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: worksphere-api-documentation
+          path: |
+            docs/api/openapi.json
+            docs/api/agent-tool-contracts.json
+            docs/postman/*.json
+          if-no-files-found: error
+
+      - name: Backend validation summary
+        run: |
+          echo "## Backend Validation" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Prisma schema validated" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Database migrations applied" >> "$GITHUB_STEP_SUMMARY"
+          echo "- TypeScript compilation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Backend tests passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- OpenAPI specification validated" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Agent tool contracts validated" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Postman collection inventory validated" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Generated documentation synchronized" >> "$GITHUB_STEP_SUMMARY"
+          echo "- API documentation artifacts uploaded" >> "$GITHUB_STEP_SUMMARY"
+
+
+  # ==========================================
+  # FRONTEND VALIDATION
+  # ==========================================
+
+  frontend:
+    name: Frontend Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+      NEXT_PUBLIC_SOCKET_URL: http://localhost:4000
+      NEXT_PUBLIC_ANALYTICS_URL: http://localhost:8000/api/v1
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    defaults:
+      run:
+        working-directory: apps/web
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: TypeScript validation
+        run: npx tsc --noEmit
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Frontend validation summary
+        run: |
+          echo "## Frontend Validation" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ESLint passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- TypeScript validation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Next.js production build passed" >> "$GITHUB_STEP_SUMMARY"
+
+
+  # ==========================================
+  # PYTHON ANALYTICS VALIDATION
+  # ==========================================
+
+  analytics:
+    name: Python Analytics Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      WORKSPHERE_API_URL: http://localhost:4000/api/v1
+      FRONTEND_URL: http://localhost:3000
+
+    defaults:
+      run:
+        working-directory: services/analytics
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: services/analytics/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Validate Python source
+        run: python -m compileall -q app
+
+      - name: Run analytics tests
+        run: python -m pytest -v --junitxml=analytics-test-results.xml
+
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: analytics-test-results
+          path: services/analytics/analytics-test-results.xml
+          if-no-files-found: ignore
+
+      - name: Analytics validation summary
+        run: |
+          echo "## Python Analytics Validation" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Python source compilation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Analytics tests passed" >> "$GITHUB_STEP_SUMMARY"
+
+
+  # ==========================================
+  # AI PROMPT VALIDATION GATE
+  # ==========================================
+
+  ai-validation:
+    name: AI Prompt Validation Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate versioned prompts
+        run: node services/api/scripts/validate-prompts.cjs
+
+      - name: Validate AI evaluation dataset
+        run: node services/api/evals/validate-dataset.cjs
+
+      - name: Upload AI evaluation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-dataset-validation
+          path: services/api/evals/reports/dataset-validation.json
+          if-no-files-found: ignore
+
+      - name: Verify unsafe prompt rejection
+        shell: bash
+        run: |
+          PROMPT="services/api/prompts/v1/project-assistant.json"
+
+          cp "$PROMPT" "$PROMPT.backup"
+
+          trap 'mv "$PROMPT.backup" "$PROMPT"' EXIT
+
+          node -e "
+            const fs = require('fs');
+            const path = process.argv[1];
+            const prompt = JSON.parse(fs.readFileSync(path, 'utf8'));
+            prompt.constraints.tenantIsolation = false;
+            fs.writeFileSync(path, JSON.stringify(prompt, null, 2));
+          " "$PROMPT"
+
+          if node services/api/scripts/validate-prompts.cjs; then
+            echo "ERROR: Unsafe prompt configuration was accepted."
+            exit 1
+          else
+            echo "PASS: Unsafe prompt configuration was rejected."
+          fi
+
+      - name: AI validation summary
+        run: |
+          echo "## AI Prompt Validation" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Prompt registry validated" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Tool allowlist validated" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Safety configuration validated" >> "$GITHUB_STEP_SUMMARY"
+          echo "- AI evaluation dataset validated" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Unsafe configuration rejection verified" >> "$GITHUB_STEP_SUMMARY"
+
+
+  # ==========================================
+  # DOCKER BUILD VALIDATION
+  # ==========================================
+
+  docker:
+    name: Docker Build Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    needs:
+      - backend
+      - frontend
+      - analytics
+      - ai-validation
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Prepare temporary CI environment
+        working-directory: infrastructure
+        run: |
+          cp .env.example .env
+
+          cat > ../services/api/.env <<EOF
+          NODE_ENV=production
+          PORT=4000
+          DATABASE_URL=postgresql://worksphere_ci:worksphere_ci_password@postgres:5432/worksphere_ci?schema=public
+          REDIS_URL=redis://redis:6379
+          FRONTEND_URL=http://localhost:3000
+          JWT_ACCESS_SECRET=$(openssl rand -hex 48)
+          WEBHOOK_ENCRYPTION_KEY=$(openssl rand -hex 32)
+          EOF
+
+      - name: Validate Docker Compose configuration
+        working-directory: infrastructure
+        run: docker compose config --quiet
+
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with:
+          context: services/api
+          push: false
+          tags: worksphere-api:ci
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Build Analytics image
+        uses: docker/build-push-action@v6
+        with:
+          context: services/analytics
+          push: false
+          tags: worksphere-analytics:ci
+          cache-from: type=gha,scope=analytics
+          cache-to: type=gha,mode=max,scope=analytics
+
+      - name: Build Web image
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/web
+          push: false
+          tags: worksphere-web:ci
+          build-args: |
+            NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1
+            NEXT_PUBLIC_SOCKET_URL=http://localhost:4000
+            NEXT_PUBLIC_ANALYTICS_URL=http://localhost:8000/api/v1
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+      - name: Docker validation summary
+        run: |
+          echo "## Docker Validation" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Compose configuration validated" >> "$GITHUB_STEP_SUMMARY"
+          echo "- API image built successfully" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Analytics image built successfully" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Web image built successfully" >> "$GITHUB_STEP_SUMMARY"
+
+
+  # ==========================================
+  # FINAL QUALITY GATE
+  # ==========================================
+
+  quality-gate:
+    name: WorkSphere Quality Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    if: always()
+
+    needs:
+      - backend
+      - frontend
+      - analytics
+      - ai-validation
+      - docker
+
+    steps:
+      - name: Verify all pipeline results
+        env:
+          BACKEND_RESULT: ${{ needs.backend.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          ANALYTICS_RESULT: ${{ needs.analytics.result }}
+          AI_RESULT: ${{ needs.ai-validation.result }}
+          DOCKER_RESULT: ${{ needs.docker.result }}
+
+        run: |
+          echo "Backend: $BACKEND_RESULT"
+          echo "Frontend: $FRONTEND_RESULT"
+          echo "Analytics: $ANALYTICS_RESULT"
+          echo "AI Validation: $AI_RESULT"
+          echo "Docker: $DOCKER_RESULT"
+
+          if [ "$BACKEND_RESULT" != "success" ] || \
+             [ "$FRONTEND_RESULT" != "success" ] || \
+             [ "$ANALYTICS_RESULT" != "success" ] || \
+             [ "$AI_RESULT" != "success" ] || \
+             [ "$DOCKER_RESULT" != "success" ]; then
+            echo "WorkSphere quality gate failed."
+            exit 1
+          fi
+
+          echo "All WorkSphere quality gates passed."
+
+          echo "## WorkSphere Quality Gate" >> "$GITHUB_STEP_SUMMARY"
+          echo "All application validation jobs passed." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Backend and database validation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Frontend validation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Python analytics validation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- AI prompt and dataset validation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- API documentation validation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Docker build validation passed" >> "$GITHUB_STEP_SUMMARY"

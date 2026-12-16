@@ -13,6 +13,20 @@ export function getAccessToken() {
   return accessToken;
 }
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export function isTaskConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409;
+}
+
 type ApiResponse<T> = {
   success: boolean;
   message?: string;
@@ -88,7 +102,10 @@ export async function apiRequest<T>(
   const result = (await response.json().catch(() => ({}))) as ApiResponse<T>;
 
   if (!response.ok || result.success === false) {
-    throw new Error(result.message || `Request failed (${response.status})`);
+    throw new ApiError(
+      result.message || `Request failed (${response.status})`,
+      response.status
+    );
   }
 
   return result.data as T;

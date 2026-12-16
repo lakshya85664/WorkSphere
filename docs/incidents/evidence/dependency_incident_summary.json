@@ -1,0 +1,17 @@
+{
+  "assessment": 15,
+  "timestamp": "2026-12-16T11:14:33.166598+00:00",
+  "total_incidents": 2,
+  "passed": 2,
+  "failed": 0,
+  "incidents": [
+    {
+      "name": "Database latency / unresponsiveness",
+      "result": "PASS"
+    },
+    {
+      "name": "Redis unavailability",
+      "result": "PASS"
+    }
+  ]
+}

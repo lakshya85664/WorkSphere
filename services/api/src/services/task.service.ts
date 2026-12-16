@@ -10,6 +10,18 @@ import { enqueueTaskEvent } from "../queues/task-events.queue";
 import { AuthError } from "./auth.service";
 import { publishWebhookEvent } from "./webhook-delivery.service";
 
+import {
+  assertExpectedTaskVersion,
+  createTaskVersionCondition,
+  createTaskVersionIncrement,
+  isConcurrentUpdateError,
+  throwTaskConflict
+} from "../resilience/task-concurrency";
+
+// ============================================================
+// INPUT CONTRACTS
+// ============================================================
+
 export interface CreateTaskInput {
   title: string;
   description?: string;
@@ -31,11 +43,22 @@ export interface UpdateTaskInput {
   assignedToMembershipId?: string | null;
   dueDate?: string | null;
   position?: number;
+
+  // Assessment 15: mandatory client version.
+  expectedVersion: number;
 }
+
+// ============================================================
+// TASK RELATIONSHIPS
+// ============================================================
 
 const taskInclude = {
   milestone: {
-    select: { id: true, name: true, dueDate: true }
+    select: {
+      id: true,
+      name: true,
+      dueDate: true
+    }
   },
   assignedTo: {
     select: {
@@ -65,20 +88,31 @@ const taskInclude = {
     }
   },
   _count: {
-    select: { subtasks: true, comments: true }
+    select: {
+      subtasks: true,
+      comments: true
+    }
   }
 } satisfies Prisma.TaskInclude;
 
+// ============================================================
+// POST-COMMIT REALTIME EVENTS
+// ============================================================
+
 /**
  * Publish a task event after its database transaction commits.
- * Queue failures must not make an already-committed task operation
- * appear to have failed.
+ *
+ * Queue failures must not make an already-committed task
+ * operation appear to have failed.
  */
 const publishTaskRealtimeEvent = async (
   organizationId: string,
   actorMembershipId: string,
   taskId: string,
-  eventType: "TASK_CREATED" | "TASK_UPDATED" | "TASK_DELETED"
+  eventType:
+    | "TASK_CREATED"
+    | "TASK_UPDATED"
+    | "TASK_DELETED"
 ): Promise<void> => {
   try {
     await enqueueTaskEvent({
@@ -95,13 +129,22 @@ const publishTaskRealtimeEvent = async (
   }
 };
 
+// ============================================================
+// POST-COMMIT WEBHOOK EVENTS
+// ============================================================
+
 /**
  * Publish task events to subscribed external webhooks.
- * Webhook failures must never make a committed task operation fail.
+ *
+ * Webhook failures must never make a committed task
+ * operation fail.
  */
 const publishTaskWebhookEvent = (
   organizationId: string,
-  eventType: "TASK_CREATED" | "TASK_UPDATED" | "TASK_DELETED",
+  eventType:
+    | "TASK_CREATED"
+    | "TASK_UPDATED"
+    | "TASK_DELETED",
   payload: Record<string, unknown>
 ): void => {
   void publishWebhookEvent({
@@ -109,9 +152,16 @@ const publishTaskWebhookEvent = (
     eventType,
     payload
   }).catch((error) => {
-    console.error("Unable to publish task webhook event:", error);
+    console.error(
+      "Unable to publish task webhook event:",
+      error
+    );
   });
 };
+
+// ============================================================
+// PROJECT VALIDATION
+// ============================================================
 
 const ensureProjectExists = async (
   tx: Prisma.TransactionClient,
@@ -119,11 +169,17 @@ const ensureProjectExists = async (
   projectId: string
 ) => {
   const project = await tx.project.findFirst({
-    where: { id: projectId, organizationId }
+    where: {
+      id: projectId,
+      organizationId
+    }
   });
 
   if (!project) {
-    throw new AuthError("Project not found", 404);
+    throw new AuthError(
+      "Project not found",
+      404
+    );
   }
 
   if (project.status === "ARCHIVED") {
@@ -136,13 +192,19 @@ const ensureProjectExists = async (
   return project;
 };
 
+// ============================================================
+// MILESTONE VALIDATION
+// ============================================================
+
 const ensureMilestone = async (
   tx: Prisma.TransactionClient,
   organizationId: string,
   projectId: string,
   milestoneId?: string | null
 ) => {
-  if (!milestoneId) return;
+  if (!milestoneId) {
+    return;
+  }
 
   const milestone = await tx.milestone.findFirst({
     where: {
@@ -167,22 +229,34 @@ const ensureMilestone = async (
   }
 };
 
+// ============================================================
+// ASSIGNEE VALIDATION
+// ============================================================
+
 const ensureAssignee = async (
   tx: Prisma.TransactionClient,
   organizationId: string,
   membershipId?: string | null
 ) => {
-  if (!membershipId) return;
+  if (!membershipId) {
+    return;
+  }
 
   const membership = await tx.membership.findFirst({
     where: {
       id: membershipId,
       organizationId,
       isActive: true,
-      organization: { isActive: true },
-      user: { isActive: true }
+      organization: {
+        isActive: true
+      },
+      user: {
+        isActive: true
+      }
     },
-    select: { id: true }
+    select: {
+      id: true
+    }
   });
 
   if (!membership) {
@@ -193,13 +267,19 @@ const ensureAssignee = async (
   }
 };
 
+// ============================================================
+// PARENT TASK VALIDATION
+// ============================================================
+
 const ensureParentTask = async (
   tx: Prisma.TransactionClient,
   organizationId: string,
   projectId: string,
   parentTaskId?: string | null
 ) => {
-  if (!parentTaskId) return;
+  if (!parentTaskId) {
+    return;
+  }
 
   const parent = await tx.task.findFirst({
     where: {
@@ -228,6 +308,10 @@ const ensureParentTask = async (
   }
 };
 
+// ============================================================
+// TASK ASSIGNMENT NOTIFICATIONS
+// ============================================================
+
 const createTaskAssignmentNotification = async (
   tx: Prisma.TransactionClient,
   organizationId: string,
@@ -237,7 +321,9 @@ const createTaskAssignmentNotification = async (
   taskTitle: string
 ) => {
   // Do not notify users about their own actions.
-  if (recipientMembershipId === actorMembershipId) return;
+  if (recipientMembershipId === actorMembershipId) {
+    return;
+  }
 
   await tx.notification.create({
     data: {
@@ -251,7 +337,10 @@ const createTaskAssignmentNotification = async (
   });
 };
 
+// ============================================================
 // CREATE TASK
+// ============================================================
+
 export const createTask = async (
   organizationId: string,
   projectId: string,
@@ -302,8 +391,14 @@ export const createTask = async (
           ? new Date(input.dueDate)
           : null,
         position: input.position ?? 0,
+
+        // New tasks begin at version 1.
+        version: 1,
+
         ...(input.status === "DONE"
-          ? { completedAt: new Date() }
+          ? {
+              completedAt: new Date()
+            }
           : {})
       },
       include: taskInclude
@@ -362,7 +457,8 @@ export const createTask = async (
       title: task.title,
       status: task.status,
       priority: task.priority,
-      assignedToMembershipId: task.assignedToMembershipId,
+      assignedToMembershipId:
+        task.assignedToMembershipId,
       createdByMembershipId: actorMembershipId
     }
   );
@@ -370,7 +466,10 @@ export const createTask = async (
   return task;
 };
 
+// ============================================================
 // LIST TASKS
+// ============================================================
+
 export const listTasks = async (
   organizationId: string,
   projectId: string,
@@ -381,11 +480,16 @@ export const listTasks = async (
       id: projectId,
       organizationId
     },
-    select: { id: true }
+    select: {
+      id: true
+    }
   });
 
   if (!project) {
-    throw new AuthError("Project not found", 404);
+    throw new AuthError(
+      "Project not found",
+      404
+    );
   }
 
   return prisma.task.findMany({
@@ -399,19 +503,30 @@ export const listTasks = async (
       subtasks: {
         include: taskInclude,
         orderBy: [
-          { position: "asc" },
-          { createdAt: "asc" }
+          {
+            position: "asc"
+          },
+          {
+            createdAt: "asc"
+          }
         ]
       }
     },
     orderBy: [
-      { position: "asc" },
-      { createdAt: "desc" }
+      {
+        position: "asc"
+      },
+      {
+        createdAt: "desc"
+      }
     ]
   });
 };
 
+// ============================================================
 // GET TASK BY ID
+// ============================================================
+
 export const getTaskById = async (
   organizationId: string,
   projectId: string,
@@ -428,8 +543,12 @@ export const getTaskById = async (
       subtasks: {
         include: taskInclude,
         orderBy: [
-          { position: "asc" },
-          { createdAt: "asc" }
+          {
+            position: "asc"
+          },
+          {
+            createdAt: "asc"
+          }
         ]
       },
       parentTask: {
@@ -442,7 +561,21 @@ export const getTaskById = async (
   });
 };
 
-// UPDATE TASK
+// ============================================================
+// UPDATE TASK WITH OPTIMISTIC CONCURRENCY CONTROL
+// ============================================================
+
+/**
+ * Assessment 15:
+ *
+ * 1. Validate the organization and project.
+ * 2. Read the current task version.
+ * 3. Reject stale client versions.
+ * 4. Perform an atomic conditional database update.
+ * 5. Increment the version inside the same operation.
+ * 6. Commit audit logs and notifications transactionally.
+ * 7. Publish external events only after a successful commit.
+ */
 export const updateTask = async (
   organizationId: string,
   projectId: string,
@@ -450,6 +583,19 @@ export const updateTask = async (
   actorMembershipId: string,
   input: UpdateTaskInput
 ) => {
+  // Enforce version validation for internal callers as well
+  // as HTTP requests.
+  if (
+    !Number.isSafeInteger(input.expectedVersion) ||
+    input.expectedVersion < 1 ||
+    input.expectedVersion > 2147483647
+  ) {
+    throw new AuthError(
+      "Task version must be a positive integer",
+      400
+    );
+  }
+
   const updated = await prisma.$transaction(async (tx) => {
     await ensureProjectExists(
       tx,
@@ -466,8 +612,18 @@ export const updateTask = async (
     });
 
     if (!existing) {
-      throw new AuthError("Task not found", 404);
+      throw new AuthError(
+        "Task not found",
+        404
+      );
     }
+
+    // Reject a stale client snapshot before attempting
+    // any database mutation.
+    assertExpectedTaskVersion(
+      existing,
+      input.expectedVersion
+    );
 
     await ensureMilestone(
       tx,
@@ -482,30 +638,61 @@ export const updateTask = async (
       input.assignedToMembershipId
     );
 
+    // Atomic compare-and-update operation.
+    //
+    // The update succeeds only when the database record
+    // still matches the task, tenant, project and version.
+    //
+    // If another transaction updates the same task first,
+    // Prisma rejects this operation.
     const updatedTask = await tx.task.update({
-      where: { id: taskId },
+      where: createTaskVersionCondition(
+        taskId,
+        organizationId,
+        projectId,
+        existing.version
+      ),
       data: {
+        // Increment the version atomically.
+        version: createTaskVersionIncrement(),
+
         ...(input.title !== undefined
-          ? { title: input.title }
+          ? {
+              title: input.title
+            }
           : {}),
+
         ...(input.description !== undefined
-          ? { description: input.description }
+          ? {
+              description: input.description
+            }
           : {}),
+
         ...(input.status !== undefined
-          ? { status: input.status }
+          ? {
+              status: input.status
+            }
           : {}),
+
         ...(input.priority !== undefined
-          ? { priority: input.priority }
+          ? {
+              priority: input.priority
+            }
           : {}),
+
         ...(input.milestoneId !== undefined
-          ? { milestoneId: input.milestoneId }
+          ? {
+              milestoneId: input.milestoneId
+            }
           : {}),
+
         ...(input.assignedToMembershipId !== undefined
           ? {
               assignedToMembershipId:
                 input.assignedToMembershipId
             }
           : {}),
+
         ...(input.dueDate !== undefined
           ? {
               dueDate: input.dueDate
@@ -513,9 +700,13 @@ export const updateTask = async (
                 : null
             }
           : {}),
+
         ...(input.position !== undefined
-          ? { position: input.position }
+          ? {
+              position: input.position
+            }
           : {}),
+
         ...(input.status !== undefined
           ? {
               completedAt:
@@ -526,8 +717,18 @@ export const updateTask = async (
           : {})
       },
       include: taskInclude
+    }).catch((error: unknown) => {
+      // Translate conditional database update failures
+      // into an HTTP 409 Conflict.
+      if (isConcurrentUpdateError(error)) {
+        return throwTaskConflict();
+      }
+
+      // Preserve unrelated database errors.
+      throw error;
     });
 
+    // Determine the appropriate activity action.
     const action =
       input.status !== undefined &&
       input.status !== existing.status
@@ -538,6 +739,7 @@ export const updateTask = async (
           ? ActivityAction.ASSIGNED
           : ActivityAction.UPDATED;
 
+    // Activity logging remains in the transaction.
     await tx.activityLog.create({
       data: {
         organizationId,
@@ -549,6 +751,7 @@ export const updateTask = async (
       }
     });
 
+    // Audit logging remains in the transaction.
     await tx.auditLog.create({
       data: {
         organizationId,
@@ -564,7 +767,10 @@ export const updateTask = async (
       input.assignedToMembershipId !==
         existing.assignedToMembershipId;
 
-    if (assignmentChanged && input.assignedToMembershipId) {
+    if (
+      assignmentChanged &&
+      input.assignedToMembershipId
+    ) {
       await createTaskAssignmentNotification(
         tx,
         organizationId,
@@ -577,6 +783,9 @@ export const updateTask = async (
 
     return updatedTask;
   });
+
+  // These events are published only after the database
+  // transaction has successfully committed.
 
   await publishTaskRealtimeEvent(
     organizationId,
@@ -594,7 +803,8 @@ export const updateTask = async (
       title: updated.title,
       status: updated.status,
       priority: updated.priority,
-      assignedToMembershipId: updated.assignedToMembershipId,
+      assignedToMembershipId:
+        updated.assignedToMembershipId,
       updatedByMembershipId: actorMembershipId
     }
   );
@@ -602,7 +812,10 @@ export const updateTask = async (
   return updated;
 };
 
+// ============================================================
 // DELETE TASK
+// ============================================================
+
 export const deleteTask = async (
   organizationId: string,
   projectId: string,
@@ -630,7 +843,10 @@ export const deleteTask = async (
     });
 
     if (!existing) {
-      throw new AuthError("Task not found", 404);
+      throw new AuthError(
+        "Task not found",
+        404
+      );
     }
 
     await tx.activityLog.create({
@@ -655,7 +871,9 @@ export const deleteTask = async (
     });
 
     await tx.task.delete({
-      where: { id: taskId }
+      where: {
+        id: taskId
+      }
     });
 
     return {

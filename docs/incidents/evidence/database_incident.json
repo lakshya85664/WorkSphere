@@ -1,0 +1,66 @@
+{
+  "incident": "Database latency / unresponsiveness",
+  "timestamp": "2026-12-16T11:14:29.662798+00:00",
+  "environment": "local Docker",
+  "simulation": "temporary container pause",
+  "root_cause": "Controlled unresponsiveness of database",
+  "containment": "Readiness endpoint reports unavailable",
+  "recovery": "Container resumed and readiness rechecked",
+  "before": {
+    "http_status": 200,
+    "duration_ms": 107,
+    "response": {
+      "success": true,
+      "status": "ready",
+      "checks": {
+        "database": "healthy",
+        "redis": "healthy"
+      },
+      "timestamp": "2026-12-16T11:14:26.042Z"
+    }
+  },
+  "during": {
+    "http_status": 503,
+    "duration_ms": 3027,
+    "response": {
+      "success": false,
+      "status": "unavailable",
+      "checks": {
+        "database": "unavailable",
+        "redis": "healthy"
+      },
+      "timestamp": "2026-12-16T11:14:29.414Z"
+    }
+  },
+  "liveness": {
+    "http_status": 200,
+    "duration_ms": 21,
+    "response": {
+      "success": true,
+      "status": "alive",
+      "uptimeSeconds": 801
+    }
+  },
+  "after": {
+    "http_status": 200,
+    "duration_ms": 10,
+    "response": {
+      "success": true,
+      "status": "ready",
+      "checks": {
+        "database": "healthy",
+        "redis": "healthy"
+      },
+      "timestamp": "2026-12-16T11:14:29.660Z"
+    }
+  },
+  "checks": {
+    "healthy_before_incident": true,
+    "incident_detected": true,
+    "correct_dependency_identified": true,
+    "bounded_detection": true,
+    "api_process_remained_alive": true,
+    "readiness_recovered": true
+  },
+  "result": "PASS"
+}

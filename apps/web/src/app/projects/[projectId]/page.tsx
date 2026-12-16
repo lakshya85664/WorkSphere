@@ -21,10 +21,15 @@ import {
   X,
 } from "lucide-react";
 
-import { apiRequest, type Project as ApiProject } from "@/lib/api";
+import {
+  apiRequest,
+  isTaskConflict,
+  type Project as ApiProject,
+} from "@/lib/api";
 import { useOrganization } from "@/context/organization-context";
 import { useTaskRealtime } from "@/hooks/use-task-realtime";
 import ProjectAnalyticsPanel from "@/components/analytics/project-analytics-panel";
+import ProjectAssistant from "@/components/assistant/project-assistant";
 
 type Project = ApiProject & {
   _count?: { milestones: number; tasks: number };
@@ -51,6 +56,7 @@ type TaskPriority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
 
 type Task = {
   id: string;
+  version: number;
   projectId: string;
   title: string;
   description?: string | null;
@@ -400,13 +406,26 @@ export default function ProjectDetailsPage() {
         `/organizations/${organizationId}/projects/${projectId}/tasks/${task.id}`,
         {
           method: "PATCH",
-          body: JSON.stringify({ status }),
+          body: JSON.stringify({
+            status,
+            expectedVersion: task.version,
+          }),
         }
       );
 
       setSuccess("Task status updated.");
       await loadProjectData();
     } catch (err) {
+      if (isTaskConflict(err)) {
+        await loadProjectData();
+
+        setError(
+          "This task was changed by another user. " +
+          "Review the current task and try again."
+        );
+        return;
+      }
+
       setError(getError(err, "Unable to update task status."));
     }
   }
@@ -427,6 +446,7 @@ export default function ProjectDetailsPage() {
           method: "PATCH",
           body: JSON.stringify({
             assignedToMembershipId: assignedToMembershipId || null,
+            expectedVersion: task.version,
           }),
         }
       );
@@ -434,6 +454,16 @@ export default function ProjectDetailsPage() {
       setSuccess("Task assignment updated.");
       await loadProjectData();
     } catch (err) {
+      if (isTaskConflict(err)) {
+        await loadProjectData();
+
+        setError(
+          "This task was changed by another user. " +
+          "Review the current assignment and try again."
+        );
+        return;
+      }
+
       setError(getError(err, "Unable to update task assignment."));
     }
   }
@@ -681,7 +711,17 @@ export default function ProjectDetailsPage() {
           );
         })}
       </section>
-            <ProjectAnalyticsPanel projectId={projectId} />
+            <>
+  <ProjectAnalyticsPanel projectId={projectId} />
+
+  {organizationId && (
+    <ProjectAssistant
+      key={`${organizationId}:${projectId}`}
+      organizationId={organizationId}
+      projectId={projectId}
+    />
+  )}
+</>
 
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

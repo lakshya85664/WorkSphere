@@ -1,0 +1,250 @@
+name: worksphere-production
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Required}
+      POSTGRES_USER: ${POSTGRES_USER:?Required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Required}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    networks:
+      - backend
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+
+    volumes:
+      - redis_data:/data
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    networks:
+      - backend
+
+  api:
+    build:
+      context: ../../services/api
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+
+      REDIS_URL: redis://redis:6379
+
+      FRONTEND_URL: ${PUBLIC_ORIGIN:?Required}
+
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Required}
+
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
+
+      REFRESH_TOKEN_EXPIRES_DAYS: ${REFRESH_TOKEN_EXPIRES_DAYS:-7}
+
+      WEBHOOK_ENCRYPTION_KEY: ${WEBHOOK_ENCRYPTION_KEY:?Required}
+
+      WEBHOOK_ALLOWED_ORIGINS: ${WEBHOOK_ALLOWED_ORIGINS:-}
+
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+
+      OPERATIONS_TOKEN: ${OPERATIONS_TOKEN:?Required}
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      redis:
+        condition: service_healthy
+
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:4000/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+    networks:
+      - backend
+      - application
+      - monitoring
+
+  analytics:
+    build:
+      context: ../../services/analytics
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+
+    environment:
+      WORKSPHERE_API_URL: http://api:4000/api/v1
+      FRONTEND_URL: ${PUBLIC_ORIGIN:?Required}
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
+
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+    networks:
+      - application
+
+  web:
+    build:
+      context: ../../apps/web
+      dockerfile: Dockerfile
+
+      args:
+        NEXT_PUBLIC_API_URL: ${PUBLIC_ORIGIN}/api/v1
+
+        NEXT_PUBLIC_SOCKET_URL: ${PUBLIC_ORIGIN}
+
+        NEXT_PUBLIC_ANALYTICS_URL: ${PUBLIC_ORIGIN}/analytics-api/api/v1
+
+    restart: unless-stopped
+
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+      analytics:
+        condition: service_healthy
+
+    networks:
+      - application
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+
+    ports:
+      - "80:80"
+      - "443:443"
+
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certificates:/etc/nginx/certificates:ro
+
+    depends_on:
+      - web
+      - api
+      - analytics
+
+    networks:
+      - application
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=2GB
+
+    volumes:
+      - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+
+    secrets:
+      - operations_token
+
+    ports:
+      - "127.0.0.1:9090:9090"
+
+    networks:
+      - monitoring
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    restart: unless-stopped
+
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Required}
+
+      GF_USERS_ALLOW_SIGN_UP: "false"
+
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+
+    volumes:
+      - grafana_data:/var/lib/grafana
+
+      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+
+      - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+    ports:
+      - "127.0.0.1:3001:3000"
+
+    depends_on:
+      - prometheus
+
+    networks:
+      - monitoring
+
+secrets:
+  operations_token:
+    file: ./secrets/operations-token.txt
+
+volumes:
+  postgres_data:
+  redis_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  backend:
+    internal: true
+
+  application:
+
+  monitoring:
+    internal: true

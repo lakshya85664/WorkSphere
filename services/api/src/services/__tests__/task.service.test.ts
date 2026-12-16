@@ -1,4 +1,3 @@
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { prismaMock } = vi.hoisted(() => ({
@@ -18,6 +17,14 @@ vi.mock("../../config/database", () => ({
   prisma: prismaMock
 }));
 
+vi.mock("../webhook-delivery.service", () => ({
+  publishWebhookEvent: vi.fn().mockResolvedValue([])
+}));
+
+vi.mock("../../queues/task-events.queue", () => ({
+  enqueueTaskEvent: vi.fn().mockResolvedValue(undefined)
+}));
+
 import {
   createTask,
   listTasks,
@@ -25,6 +32,18 @@ import {
   updateTask,
   deleteTask
 } from "../task.service";
+
+import {
+  TASK_CONFLICT_MESSAGE
+} from "../../resilience/task-concurrency";
+
+import {
+  enqueueTaskEvent
+} from "../../queues/task-events.queue";
+
+import {
+  publishWebhookEvent
+} from "../webhook-delivery.service";
 
 const ORGANIZATION_ID = "org-1";
 const PROJECT_ID = "project-1";
@@ -53,7 +72,9 @@ const task = {
   assignedToMembershipId: null,
   createdByMembershipId: ACTOR_ID,
   dueDate: null,
-  completedAt: null
+  completedAt: null,
+  position: 0,
+  version: 1
 };
 
 const tx = {
@@ -94,28 +115,44 @@ describe("Task service", () => {
     vi.clearAllMocks();
 
     tx.project.findFirst.mockResolvedValue(project);
+
     tx.milestone.findFirst.mockResolvedValue({
       id: MILESTONE_ID,
       completedAt: null
     });
+
     tx.membership.findFirst.mockResolvedValue({
       id: ASSIGNEE_ID
     });
+
     tx.task.create.mockResolvedValue(task);
     tx.task.findFirst.mockResolvedValue(task);
-    tx.task.update.mockResolvedValue(task);
+
+    tx.task.update.mockResolvedValue({
+      ...task,
+      version: 2
+    });
+
     tx.task.delete.mockResolvedValue(task);
     tx.activityLog.create.mockResolvedValue({});
     tx.auditLog.create.mockResolvedValue({});
     tx.notification.create.mockResolvedValue({});
 
-    prismaMock.$transaction.mockImplementation(runTransaction);
+    prismaMock.$transaction.mockImplementation(
+      runTransaction
+    );
+
     prismaMock.project.findFirst.mockResolvedValue({
       id: PROJECT_ID
     });
+
     prismaMock.task.findMany.mockResolvedValue([]);
     prismaMock.task.findFirst.mockResolvedValue(task);
   });
+
+  // ==========================================================
+  // CREATE TASK
+  // ==========================================================
 
   describe("createTask", () => {
     it("creates a task with default status and priority", async () => {
@@ -123,10 +160,13 @@ describe("Task service", () => {
         ORGANIZATION_ID,
         PROJECT_ID,
         ACTOR_ID,
-        { title: "Implement task API" }
+        {
+          title: "Implement task API"
+        }
       );
 
       expect(result).toEqual(task);
+      expect(result.version).toBe(1);
 
       expect(tx.task.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -139,7 +179,8 @@ describe("Task service", () => {
             createdByMembershipId: ACTOR_ID,
             parentTaskId: null,
             milestoneId: null,
-            assignedToMembershipId: null
+            assignedToMembershipId: null,
+            version: 1
           })
         })
       );
@@ -149,37 +190,39 @@ describe("Task service", () => {
     });
 
     it("creates a task with an assignee and records assignment activity", async () => {
-  await createTask(
-    ORGANIZATION_ID,
-    PROJECT_ID,
-    ACTOR_ID,
-    {
-      title: "Assigned task",
-      assignedToMembershipId: ASSIGNEE_ID
-    }
-  );
+      await createTask(
+        ORGANIZATION_ID,
+        PROJECT_ID,
+        ACTOR_ID,
+        {
+          title: "Assigned task",
+          assignedToMembershipId: ASSIGNEE_ID
+        }
+      );
 
-  expect(tx.membership.findFirst).toHaveBeenCalled();
+      expect(tx.membership.findFirst).toHaveBeenCalled();
 
-  expect(tx.notification.create).toHaveBeenCalledWith({
-    data: expect.objectContaining({
-      organizationId: ORGANIZATION_ID,
-      recipientMembershipId: ASSIGNEE_ID,
-      type: "TASK_ASSIGNED",
-      title: "New task assigned",
-      message: expect.stringContaining("Implement task API"),
-      link: `/tasks?taskId=${TASK_ID}`
-    })
-  });
+      expect(tx.notification.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          organizationId: ORGANIZATION_ID,
+          recipientMembershipId: ASSIGNEE_ID,
+          type: "TASK_ASSIGNED",
+          title: "New task assigned",
+          message: expect.stringContaining(
+            "Implement task API"
+          ),
+          link: `/tasks?taskId=${TASK_ID}`
+        })
+      });
 
-  expect(tx.activityLog.create).toHaveBeenCalledWith(
-    expect.objectContaining({
-      data: expect.objectContaining({
-        action: "ASSIGNED"
-      })
-    })
-  );
-});
+      expect(tx.activityLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            action: "ASSIGNED"
+          })
+        })
+      );
+    });
 
     it("does not notify the actor when they assign a task to themselves", async () => {
       await createTask(
@@ -192,16 +235,23 @@ describe("Task service", () => {
         }
       );
 
-      expect(tx.notification.create).not.toHaveBeenCalled();
+      expect(
+        tx.notification.create
+      ).not.toHaveBeenCalled();
     });
 
     it("rejects tasks for a missing project", async () => {
       tx.project.findFirst.mockResolvedValue(null);
 
       await expect(
-        createTask(ORGANIZATION_ID, PROJECT_ID, ACTOR_ID, {
-          title: "Invalid task"
-        })
+        createTask(
+          ORGANIZATION_ID,
+          PROJECT_ID,
+          ACTOR_ID,
+          {
+            title: "Invalid task"
+          }
+        )
       ).rejects.toThrow("Project not found");
 
       expect(tx.task.create).not.toHaveBeenCalled();
@@ -214,43 +264,71 @@ describe("Task service", () => {
       });
 
       await expect(
-        createTask(ORGANIZATION_ID, PROJECT_ID, ACTOR_ID, {
-          title: "Archived project task"
-        })
-      ).rejects.toThrow("Cannot modify tasks of an archived project");
+        createTask(
+          ORGANIZATION_ID,
+          PROJECT_ID,
+          ACTOR_ID,
+          {
+            title: "Archived project task"
+          }
+        )
+      ).rejects.toThrow(
+        "Cannot modify tasks of an archived project"
+      );
     });
 
     it("rejects a milestone outside the project", async () => {
       tx.milestone.findFirst.mockResolvedValue(null);
 
       await expect(
-        createTask(ORGANIZATION_ID, PROJECT_ID, ACTOR_ID, {
-          title: "Invalid milestone task",
-          milestoneId: MILESTONE_ID
-        })
-      ).rejects.toThrow("Milestone not found in this project");
+        createTask(
+          ORGANIZATION_ID,
+          PROJECT_ID,
+          ACTOR_ID,
+          {
+            title: "Invalid milestone task",
+            milestoneId: MILESTONE_ID
+          }
+        )
+      ).rejects.toThrow(
+        "Milestone not found in this project"
+      );
     });
 
     it("rejects assignment to an inactive or invalid member", async () => {
       tx.membership.findFirst.mockResolvedValue(null);
 
       await expect(
-        createTask(ORGANIZATION_ID, PROJECT_ID, ACTOR_ID, {
-          title: "Invalid assignment",
-          assignedToMembershipId: ASSIGNEE_ID
-        })
-      ).rejects.toThrow("Assignee is not an active organization member");
+        createTask(
+          ORGANIZATION_ID,
+          PROJECT_ID,
+          ACTOR_ID,
+          {
+            title: "Invalid assignment",
+            assignedToMembershipId: ASSIGNEE_ID
+          }
+        )
+      ).rejects.toThrow(
+        "Assignee is not an active organization member"
+      );
     });
 
     it("rejects a parent task from another project or organization", async () => {
       tx.task.findFirst.mockResolvedValue(null);
 
       await expect(
-        createTask(ORGANIZATION_ID, PROJECT_ID, ACTOR_ID, {
-          title: "Invalid subtask",
-          parentTaskId: PARENT_ID
-        })
-      ).rejects.toThrow("Parent task not found in this project");
+        createTask(
+          ORGANIZATION_ID,
+          PROJECT_ID,
+          ACTOR_ID,
+          {
+            title: "Invalid subtask",
+            parentTaskId: PARENT_ID
+          }
+        )
+      ).rejects.toThrow(
+        "Parent task not found in this project"
+      );
     });
 
     it("rejects nested subtasks beyond one level", async () => {
@@ -260,17 +338,34 @@ describe("Task service", () => {
       });
 
       await expect(
-        createTask(ORGANIZATION_ID, PROJECT_ID, ACTOR_ID, {
-          title: "Nested subtask",
-          parentTaskId: PARENT_ID
-        })
-      ).rejects.toThrow("Nested subtasks beyond one level are not supported");
+        createTask(
+          ORGANIZATION_ID,
+          PROJECT_ID,
+          ACTOR_ID,
+          {
+            title: "Nested subtask",
+            parentTaskId: PARENT_ID
+          }
+        )
+      ).rejects.toThrow(
+        "Nested subtasks beyond one level are not supported"
+      );
     });
   });
 
+  // ==========================================================
+  // LIST TASKS
+  // ==========================================================
+
   describe("listTasks", () => {
     it("lists top-level tasks and their subtasks", async () => {
-      const tasks = [{ ...task, subtasks: [] }];
+      const tasks = [
+        {
+          ...task,
+          subtasks: []
+        }
+      ];
+
       prismaMock.task.findMany.mockResolvedValue(tasks);
 
       const result = await listTasks(
@@ -292,7 +387,11 @@ describe("Task service", () => {
     });
 
     it("filters tasks by parent task ID", async () => {
-      await listTasks(ORGANIZATION_ID, PROJECT_ID, PARENT_ID);
+      await listTasks(
+        ORGANIZATION_ID,
+        PROJECT_ID,
+        PARENT_ID
+      );
 
       expect(prismaMock.task.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -309,10 +408,17 @@ describe("Task service", () => {
       prismaMock.project.findFirst.mockResolvedValue(null);
 
       await expect(
-        listTasks(ORGANIZATION_ID, PROJECT_ID)
+        listTasks(
+          ORGANIZATION_ID,
+          PROJECT_ID
+        )
       ).rejects.toThrow("Project not found");
     });
   });
+
+  // ==========================================================
+  // GET TASK BY ID
+  // ==========================================================
 
   describe("getTaskById", () => {
     it("returns a task with its subtasks and parent information", async () => {
@@ -348,26 +454,42 @@ describe("Task service", () => {
     });
   });
 
+  // ==========================================================
+  // UPDATE TASK
+  // ==========================================================
+
   describe("updateTask", () => {
     it("updates task status and completion timestamp", async () => {
-      await updateTask(
+      const result = await updateTask(
         ORGANIZATION_ID,
         PROJECT_ID,
         TASK_ID,
         ACTOR_ID,
-        { status: "DONE" }
+        {
+          status: "DONE",
+          expectedVersion: 1
+        }
       );
 
       expect(tx.task.update).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: TASK_ID },
+          where: {
+            id: TASK_ID,
+            organizationId: ORGANIZATION_ID,
+            projectId: PROJECT_ID,
+            version: 1
+          },
           data: expect.objectContaining({
             status: "DONE",
-            completedAt: expect.any(Date)
+            completedAt: expect.any(Date),
+            version: {
+              increment: 1
+            }
           })
         })
       );
 
+      expect(result.version).toBe(2);
       expect(tx.auditLog.create).toHaveBeenCalled();
     });
 
@@ -383,14 +505,20 @@ describe("Task service", () => {
         PROJECT_ID,
         TASK_ID,
         ACTOR_ID,
-        { status: "IN_PROGRESS" }
+        {
+          status: "IN_PROGRESS",
+          expectedVersion: 1
+        }
       );
 
       expect(tx.task.update).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             status: "IN_PROGRESS",
-            completedAt: null
+            completedAt: null,
+            version: {
+              increment: 1
+            }
           })
         })
       );
@@ -407,7 +535,10 @@ describe("Task service", () => {
         PROJECT_ID,
         TASK_ID,
         ACTOR_ID,
-        { assignedToMembershipId: ASSIGNEE_ID }
+        {
+          assignedToMembershipId: ASSIGNEE_ID,
+          expectedVersion: 1
+        }
       );
 
       expect(tx.notification.create).toHaveBeenCalledWith({
@@ -427,7 +558,10 @@ describe("Task service", () => {
           PROJECT_ID,
           TASK_ID,
           ACTOR_ID,
-          { title: "Updated title" }
+          {
+            title: "Updated title",
+            expectedVersion: 1
+          }
         )
       ).rejects.toThrow("Task not found");
 
@@ -445,7 +579,10 @@ describe("Task service", () => {
         PROJECT_ID,
         TASK_ID,
         ACTOR_ID,
-        { status: "IN_PROGRESS" }
+        {
+          status: "IN_PROGRESS",
+          expectedVersion: 1
+        }
       );
 
       expect(tx.activityLog.create).toHaveBeenCalledWith(
@@ -458,6 +595,163 @@ describe("Task service", () => {
       );
     });
   });
+
+  // ==========================================================
+  // ASSESSMENT 15: OPTIMISTIC CONCURRENCY
+  // ==========================================================
+
+  describe("optimistic concurrency control", () => {
+    it("rejects stale client versions before writing", async () => {
+      tx.task.findFirst.mockResolvedValue({
+        ...task,
+        version: 2
+      });
+
+      await expect(
+        updateTask(
+          ORGANIZATION_ID,
+          PROJECT_ID,
+          TASK_ID,
+          ACTOR_ID,
+          {
+            title: "Stale update",
+            expectedVersion: 1
+          }
+        )
+      ).rejects.toThrow(TASK_CONFLICT_MESSAGE);
+
+      expect(tx.task.update).not.toHaveBeenCalled();
+      expect(tx.activityLog.create).not.toHaveBeenCalled();
+      expect(tx.auditLog.create).not.toHaveBeenCalled();
+      expect(tx.notification.create).not.toHaveBeenCalled();
+      expect(enqueueTaskEvent).not.toHaveBeenCalled();
+      expect(publishWebhookEvent).not.toHaveBeenCalled();
+    });
+
+    it("increments the current version atomically", async () => {
+      tx.task.findFirst.mockResolvedValue({
+        ...task,
+        version: 5
+      });
+
+      tx.task.update.mockResolvedValue({
+        ...task,
+        title: "Versioned update",
+        version: 6
+      });
+
+      const result = await updateTask(
+        ORGANIZATION_ID,
+        PROJECT_ID,
+        TASK_ID,
+        ACTOR_ID,
+        {
+          title: "Versioned update",
+          expectedVersion: 5
+        }
+      );
+
+      expect(tx.task.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: TASK_ID,
+            organizationId: ORGANIZATION_ID,
+            projectId: PROJECT_ID,
+            version: 5
+          },
+          data: expect.objectContaining({
+            title: "Versioned update",
+            version: {
+              increment: 1
+            }
+          })
+        })
+      );
+
+      expect(result.version).toBe(6);
+      expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
+      expect(enqueueTaskEvent).toHaveBeenCalledTimes(1);
+      expect(publishWebhookEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects invalid expected versions", async () => {
+      await expect(
+        updateTask(
+          ORGANIZATION_ID,
+          PROJECT_ID,
+          TASK_ID,
+          ACTOR_ID,
+          {
+            title: "Invalid version",
+            expectedVersion: 0
+          }
+        )
+      ).rejects.toThrow(
+        "Task version must be a positive integer"
+      );
+
+      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+      expect(tx.task.update).not.toHaveBeenCalled();
+    });
+
+    it("translates a concurrent database update into a conflict", async () => {
+      tx.task.update.mockRejectedValueOnce({
+        code: "P2025",
+        message: "Conditional update failed"
+      });
+
+      await expect(
+        updateTask(
+          ORGANIZATION_ID,
+          PROJECT_ID,
+          TASK_ID,
+          ACTOR_ID,
+          {
+            title: "Concurrent update",
+            expectedVersion: 1
+          }
+        )
+      ).rejects.toThrow(TASK_CONFLICT_MESSAGE);
+
+      expect(tx.activityLog.create).not.toHaveBeenCalled();
+      expect(tx.auditLog.create).not.toHaveBeenCalled();
+      expect(tx.notification.create).not.toHaveBeenCalled();
+      expect(enqueueTaskEvent).not.toHaveBeenCalled();
+      expect(publishWebhookEvent).not.toHaveBeenCalled();
+    });
+
+    it("preserves unrelated database errors", async () => {
+      const databaseError = Object.assign(
+        new Error("Database unavailable"),
+        {
+          code: "P1001"
+        }
+      );
+
+      tx.task.update.mockRejectedValueOnce(databaseError);
+
+      await expect(
+        updateTask(
+          ORGANIZATION_ID,
+          PROJECT_ID,
+          TASK_ID,
+          ACTOR_ID,
+          {
+            title: "Database failure",
+            expectedVersion: 1
+          }
+        )
+      ).rejects.toBe(databaseError);
+
+      expect(tx.auditLog.create).not.toHaveBeenCalled();
+      expect(enqueueTaskEvent).not.toHaveBeenCalled();
+      expect(publishWebhookEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  // ==========================================================
+  // DELETE TASK
+  // ==========================================================
 
   describe("deleteTask", () => {
     it("deletes a task and records activity and audit logs", async () => {
@@ -474,7 +768,9 @@ describe("Task service", () => {
       });
 
       expect(tx.task.delete).toHaveBeenCalledWith({
-        where: { id: TASK_ID }
+        where: {
+          id: TASK_ID
+        }
       });
 
       expect(tx.activityLog.create).toHaveBeenCalled();
@@ -483,6 +779,7 @@ describe("Task service", () => {
         expect.objectContaining({
           data: expect.objectContaining({
             action: "TASK_DELETED",
+            resourceType: "TASK",
             resourceId: TASK_ID
           })
         })
