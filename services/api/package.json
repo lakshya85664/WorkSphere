@@ -13,7 +13,10 @@
     "db:studio": "prisma studio",
     "lint": "tsc --noEmit",
     "test": "vitest run",
-    "validate:prompts": "node scripts/validate-prompts.cjs"
+    "validate:prompts": "node scripts/validate-prompts.cjs",
+    "eval:dataset": "node evals/validate-dataset.cjs",
+    "test:tools": "vitest run src/services/__tests__/integration-tools.service.test.ts",
+    "eval:behavior": "node evals/run-behavioral-evals.cjs"
   },
   "dependencies": {
     "@prisma/client": "^6.0.0",

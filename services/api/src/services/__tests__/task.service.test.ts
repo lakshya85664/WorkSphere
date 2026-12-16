@@ -18,6 +18,10 @@ vi.mock("../../config/database", () => ({
   prisma: prismaMock
 }));
 
+vi.mock("../webhook-delivery.service", () => ({
+  publishWebhookEvent: vi.fn().mockResolvedValue([])
+}));
+
 import {
   createTask,
   listTasks,
