@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "WorkSphere REST API",
-    "description": "Generated API request templates. Populate environment variables and request bodies before execution.",
+    "description": "Generated API request templates. Populate environment variables and request bodies before execution. Operational diagnostics require a separate operations token.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -29,6 +29,38 @@
               }
             ],
             "url": "{{baseUrl}}/api/v1/health",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /api/v1/health/live",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/health/live",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /api/v1/health/ready",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/health/ready",
             "auth": {
               "type": "noauth"
             }
@@ -928,7 +960,14 @@
             ],
             "url": "{{baseUrl}}/api/v1/queue",
             "auth": {
-              "type": "noauth"
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operationsToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         }

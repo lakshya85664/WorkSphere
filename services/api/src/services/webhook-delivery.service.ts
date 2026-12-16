@@ -1,7 +1,22 @@
+import {
+  createHmac,
+  randomUUID,
+} from "crypto";
 
-import { createHmac, randomUUID } from "crypto";
 import { prisma } from "../config/database";
 import { decryptSecret } from "../utils/encryption";
+
+import {
+  validateAllowedWebhookUrl,
+} from "../utils/webhook-security";
+
+import {
+  webhookDeliveriesTotal,
+} from "../observability/metrics";
+
+import {
+  logger,
+} from "../observability/logger";
 
 const MAX_ATTEMPTS = 5;
 const REQUEST_TIMEOUT_MS = 10000;
@@ -22,7 +37,10 @@ type PublishWebhookEventInput = {
   payload: Record<string, unknown>;
 };
 
-function createSignature(payload: string, secret: string) {
+function createSignature(
+  payload: string,
+  secret: string
+) {
   return createHmac("sha256", secret)
     .update(payload)
     .digest("hex");
@@ -44,6 +62,10 @@ async function deliverWebhook(
     );
   }
 
+  const approvedUrl = validateAllowedWebhookUrl(
+    webhook.url
+  );
+
   const deliveryPayload = JSON.stringify({
     id: randomUUID(),
     type: eventType,
@@ -51,60 +73,93 @@ async function deliverWebhook(
     data: payload,
   });
 
-  const signingSecret = decryptSecret(webhook.secretEncrypted);
+  const signingSecret = decryptSecret(
+    webhook.secretEncrypted
+  );
 
-const signature = createSignature(
-  deliveryPayload,
-  signingSecret
-);
+  const signature = createSignature(
+    deliveryPayload,
+    signingSecret
+  );
 
-  const delivery = await prisma.webhookDelivery.create({
-    data: {
-      organizationId: webhook.organizationId,
-      webhookId: webhook.id,
-      eventType,
-      payload: JSON.parse(deliveryPayload),
-      status: "PENDING",
-    },
-  });
+  const delivery =
+    await prisma.webhookDelivery.create({
+      data: {
+        organizationId: webhook.organizationId,
+        webhookId: webhook.id,
+        eventType,
+        payload: JSON.parse(deliveryPayload),
+        status: "PENDING",
+      },
+    });
 
   let attempts = 0;
   let lastError: string | null = null;
   let responseStatus: number | null = null;
-  let responseBody: string | null = null;
 
   while (attempts < MAX_ATTEMPTS) {
     attempts++;
 
     try {
-      const response = await fetch(webhook.url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-WorkSphere-Event": eventType,
-          "X-WorkSphere-Delivery": delivery.id,
-          "X-WorkSphere-Signature": `sha256=${signature}`,
-        },
-        body: deliveryPayload,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
+      const response = await fetch(
+        approvedUrl,
+        {
+          method: "POST",
+
+          redirect: "error",
+
+          headers: {
+            "Content-Type": "application/json",
+            "X-WorkSphere-Event": eventType,
+            "X-WorkSphere-Delivery": delivery.id,
+            "X-WorkSphere-Signature":
+              `sha256=${signature}`,
+          },
+
+          body: deliveryPayload,
+
+          signal: AbortSignal.timeout(
+            REQUEST_TIMEOUT_MS
+          ),
+        }
+      );
 
       responseStatus = response.status;
-      responseBody = (await response.text()).slice(0, 2000);
+
+      // Do not download or store response bodies.
+      await response.body?.cancel().catch(
+        () => undefined
+      );
 
       if (response.ok) {
         await prisma.webhookDelivery.update({
-          where: { id: delivery.id },
+          where: {
+            id: delivery.id,
+          },
+
           data: {
             status: "DELIVERED",
             attempts,
             responseStatus,
-            responseBody,
+            responseBody: null,
             deliveredAt: new Date(),
             nextAttemptAt: null,
             errorMessage: null,
           },
         });
+
+        webhookDeliveriesTotal.inc({
+          outcome: "delivered",
+        });
+
+        logger.info(
+          {
+            deliveryId: delivery.id,
+            attempts,
+            responseStatus,
+          },
+          "Webhook delivered successfully"
+        );
 
         return {
           deliveryId: delivery.id,
@@ -113,11 +168,21 @@ const signature = createSignature(
         };
       }
 
-      lastError = `Webhook returned HTTP ${response.status}`;
-    } catch (error) {
       lastError =
-        error instanceof Error ? error.message : "Delivery failed";
+        `Webhook returned HTTP ${response.status}`;
+    } catch {
+      lastError =
+        "Webhook request failed or timed out.";
     }
+
+    logger.warn(
+      {
+        deliveryId: delivery.id,
+        attempts,
+        maxAttempts: MAX_ATTEMPTS,
+      },
+      "Webhook delivery attempt failed"
+    );
 
     if (attempts < MAX_ATTEMPTS) {
       const delayMs = Math.min(
@@ -125,21 +190,39 @@ const signature = createSignature(
         30000
       );
 
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      await new Promise((resolve) =>
+        setTimeout(resolve, delayMs)
+      );
     }
   }
 
   await prisma.webhookDelivery.update({
-    where: { id: delivery.id },
+    where: {
+      id: delivery.id,
+    },
+
     data: {
       status: "FAILED",
       attempts,
       responseStatus,
-      responseBody,
+      responseBody: null,
       errorMessage: lastError,
       nextAttemptAt: null,
     },
   });
+
+  webhookDeliveriesTotal.inc({
+    outcome: "failed",
+  });
+
+  logger.error(
+    {
+      deliveryId: delivery.id,
+      attempts,
+      responseStatus,
+    },
+    "Webhook delivery failed permanently"
+  );
 
   return {
     deliveryId: delivery.id,
@@ -156,6 +239,7 @@ export async function publishWebhookEvent(
     where: {
       organizationId: input.organizationId,
       isActive: true,
+
       events: {
         has: input.eventType,
       },
@@ -172,17 +256,24 @@ export async function publishWebhookEvent(
     )
   );
 
-  return results.map((result) =>
-    result.status === "fulfilled"
-      ? result.value
-      : {
-          status: "ERROR",
-          error:
-            result.reason instanceof Error
-              ? result.reason.message
-              : "Unknown delivery error",
-        }
-  );
+  return results.map((result) => {
+    if (result.status === "fulfilled") {
+      return result.value;
+    }
+
+    webhookDeliveriesTotal.inc({
+      outcome: "error",
+    });
+
+    logger.warn(
+      "Webhook delivery rejected or unavailable"
+    );
+
+    return {
+      status: "ERROR",
+      error: "Webhook delivery could not be completed.",
+    };
+  });
 }
 
 export async function listWebhookDeliveries(
@@ -190,12 +281,22 @@ export async function listWebhookDeliveries(
   membershipId: string,
   limit = 50
 ) {
-  const membership = await prisma.membership.findFirst({
-    where: {
-      id: membershipId,
-      organizationId,
-    },
-  });
+  const membership =
+    await prisma.membership.findFirst({
+      where: {
+        id: membershipId,
+        organizationId,
+        isActive: true,
+
+        organization: {
+          isActive: true,
+        },
+
+        user: {
+          isActive: true,
+        },
+      },
+    });
 
   if (!membership) {
     throw new WebhookDeliveryError(
@@ -204,9 +305,22 @@ export async function listWebhookDeliveries(
     );
   }
 
+  const safeLimit = Number.isFinite(limit)
+    ? Math.min(
+        Math.max(Math.floor(limit), 1),
+        100
+      )
+    : 50;
+
   return prisma.webhookDelivery.findMany({
-    where: { organizationId },
-    orderBy: { createdAt: "desc" },
-    take: Math.min(Math.max(limit, 1), 100),
+    where: {
+      organizationId,
+    },
+
+    orderBy: {
+      createdAt: "desc",
+    },
+
+    take: safeLimit,
   });
 }

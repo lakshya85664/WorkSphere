@@ -1,7 +1,10 @@
-
 import { randomBytes } from "crypto";
+
 import { prisma } from "../config/database";
 import { encryptSecret } from "../utils/encryption";
+import {
+  validateAllowedWebhookUrl,
+} from "../utils/webhook-security";
 
 export class WebhookError extends Error {
   constructor(
@@ -22,6 +25,19 @@ type CreateWebhookInput = {
   events: string[];
 };
 
+const publicWebhookSelect = {
+  id: true,
+  organizationId: true,
+  integrationId: true,
+  name: true,
+  url: true,
+  events: true,
+  isActive: true,
+  createdByMembershipId: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
 async function verifyMembership(
   organizationId: string,
   membershipId: string
@@ -30,59 +46,72 @@ async function verifyMembership(
     where: {
       id: membershipId,
       organizationId,
+      isActive: true,
+      organization: {
+        isActive: true,
+      },
+      user: {
+        isActive: true,
+      },
     },
   });
 
   if (!membership) {
-    throw new WebhookError("Organization membership not found.", 403);
+    throw new WebhookError(
+      "Organization membership not found.",
+      403
+    );
   }
 }
 
 function validateWebhookUrl(value: string) {
-  let parsedUrl: URL;
-
   try {
-    parsedUrl = new URL(value);
-  } catch {
-    throw new WebhookError("Invalid webhook URL.");
-  }
-
-  if (
-    parsedUrl.protocol !== "https:" &&
-    parsedUrl.hostname !== "localhost" &&
-    parsedUrl.hostname !== "127.0.0.1"
-  ) {
+    return validateAllowedWebhookUrl(value);
+  } catch (error) {
     throw new WebhookError(
-      "Webhook URLs must use HTTPS, except for localhost development."
+      error instanceof Error
+        ? error.message
+        : "Invalid webhook destination."
+    );
+  }
+}
+
+export async function createWebhook(
+  input: CreateWebhookInput
+) {
+  await verifyMembership(
+    input.organizationId,
+    input.membershipId
+  );
+
+  if (!input.name.trim()) {
+    throw new WebhookError(
+      "Webhook name is required."
     );
   }
 
-  return parsedUrl.toString();
-}
-
-export async function createWebhook(input: CreateWebhookInput) {
-  await verifyMembership(input.organizationId, input.membershipId);
-
-  if (!input.name.trim()) {
-    throw new WebhookError("Webhook name is required.");
-  }
-
   if (!input.events.length) {
-    throw new WebhookError("At least one webhook event is required.");
+    throw new WebhookError(
+      "At least one webhook event is required."
+    );
   }
 
   const url = validateWebhookUrl(input.url);
 
   if (input.integrationId) {
-    const integration = await prisma.integration.findFirst({
-      where: {
-        id: input.integrationId,
-        organizationId: input.organizationId,
-      },
-    });
+    const integration =
+      await prisma.integration.findFirst({
+        where: {
+          id: input.integrationId,
+          organizationId: input.organizationId,
+        },
+      });
 
     if (!integration) {
-      throw new WebhookError("Integration not found.", 404);
+      throw new WebhookError(
+        "Integration not found.",
+        404
+      );
     }
   }
 
@@ -98,6 +127,7 @@ export async function createWebhook(input: CreateWebhookInput) {
       secretEncrypted: encryptSecret(secret),
       createdByMembershipId: input.membershipId,
     },
+    select: publicWebhookSelect,
   });
 
   return {
@@ -110,12 +140,20 @@ export async function listWebhooks(
   organizationId: string,
   membershipId: string
 ) {
-  await verifyMembership(organizationId, membershipId);
+  await verifyMembership(
+    organizationId,
+    membershipId
+  );
 
   return prisma.webhook.findMany({
-  where: { organizationId },
-  orderBy: { createdAt: "desc" },
-});
+    where: {
+      organizationId,
+    },
+    orderBy: {
+      createdAt: "desc",
+    },
+    select: publicWebhookSelect,
+  });
 }
 
 export async function updateWebhook(
@@ -129,7 +167,10 @@ export async function updateWebhook(
     isActive?: boolean;
   }
 ) {
-  await verifyMembership(organizationId, membershipId);
+  await verifyMembership(
+    organizationId,
+    membershipId
+  );
 
   const existing = await prisma.webhook.findFirst({
     where: {
@@ -139,29 +180,54 @@ export async function updateWebhook(
   });
 
   if (!existing) {
-    throw new WebhookError("Webhook not found.", 404);
+    throw new WebhookError(
+      "Webhook not found.",
+      404
+    );
   }
 
-  if (input.events && input.events.length === 0) {
-    throw new WebhookError("At least one webhook event is required.");
+  if (
+    input.name !== undefined &&
+    !input.name.trim()
+  ) {
+    throw new WebhookError(
+      "Webhook name is required."
+    );
+  }
+
+  if (
+    input.events &&
+    input.events.length === 0
+  ) {
+    throw new WebhookError(
+      "At least one webhook event is required."
+    );
   }
 
   return prisma.webhook.update({
-    where: { id: webhookId },
+    where: {
+      id: webhookId,
+    },
+
     data: {
       ...(input.name !== undefined && {
         name: input.name.trim(),
       }),
+
       ...(input.url !== undefined && {
         url: validateWebhookUrl(input.url),
       }),
+
       ...(input.events !== undefined && {
         events: [...new Set(input.events)],
       }),
+
       ...(input.isActive !== undefined && {
         isActive: input.isActive,
       }),
     },
+
+    select: publicWebhookSelect,
   });
 }
 
@@ -170,7 +236,10 @@ export async function deleteWebhook(
   membershipId: string,
   webhookId: string
 ) {
-  await verifyMembership(organizationId, membershipId);
+  await verifyMembership(
+    organizationId,
+    membershipId
+  );
 
   const existing = await prisma.webhook.findFirst({
     where: {
@@ -180,12 +249,19 @@ export async function deleteWebhook(
   });
 
   if (!existing) {
-    throw new WebhookError("Webhook not found.", 404);
+    throw new WebhookError(
+      "Webhook not found.",
+      404
+    );
   }
 
   await prisma.webhook.delete({
-    where: { id: webhookId },
+    where: {
+      id: webhookId,
+    },
   });
 
-  return { deleted: true };
+  return {
+    deleted: true,
+  };
 }
