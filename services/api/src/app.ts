@@ -21,6 +21,7 @@ import queueRoutes from "./routes/queue.routes";
 import integrationRoutes from "./routes/integration.routes";
 import webhookRoutes from "./routes/webhook.routes";
 import integrationToolsRoutes from "./routes/integration-tools.routes";
+import assistantRoutes from "./routes/assistant.routes";
 
 import swaggerRoutes from "./docs/swagger";
 import metricsRoutes from "./observability/metrics.routes";
@@ -153,6 +154,11 @@ app.use(
 app.use(
   "/api/v1/organizations/:organizationId/integration-tools",
   integrationToolsRoutes
+);
+
+app.use(
+  "/api/v1/organizations/:organizationId/assistant",
+  assistantRoutes
 );
 
 // Unknown routes
