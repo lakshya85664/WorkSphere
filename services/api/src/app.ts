@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
+import { timingSafeEqual } from "node:crypto";
 
 import { env } from "./config/env";
 
@@ -22,12 +23,19 @@ import webhookRoutes from "./routes/webhook.routes";
 import integrationToolsRoutes from "./routes/integration-tools.routes";
 
 import swaggerRoutes from "./docs/swagger";
+import metricsRoutes from "./observability/metrics.routes";
 
+import { observeRequest } from "./middleware/observability";
 import { errorHandler } from "./middleware/error-handler";
 
 const app = express();
 
-// API documentation has its own security headers.
+app.disable("x-powered-by");
+
+// Request logging and operational metrics
+app.use(observeRequest);
+
+// Swagger uses its own scoped security headers
 app.use("/api/docs", swaggerRoutes);
 
 // Security headers
@@ -37,7 +45,7 @@ app.use(helmet());
 app.use(
   cors({
     origin: env.FRONTEND_URL,
-    credentials: true
+    credentials: true,
   })
 );
 
@@ -45,12 +53,51 @@ app.use(
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 
+// Protected monitoring endpoint
+app.use("/metrics", metricsRoutes);
+
+// Protect queue diagnostics
+const requireOperationsToken: express.RequestHandler = (
+  req,
+  res,
+  next
+) => {
+  const expected = process.env.OPERATIONS_TOKEN;
+
+  if (!expected || expected.length < 32) {
+    res.status(503).json({
+      success: false,
+      message: "Operations access is not configured.",
+    });
+    return;
+  }
+
+  const supplied = req.get("Authorization") ?? "";
+
+  const actualBuffer = Buffer.from(supplied);
+  const expectedBuffer = Buffer.from(`Bearer ${expected}`);
+
+  const authorized =
+    actualBuffer.length === expectedBuffer.length &&
+    timingSafeEqual(actualBuffer, expectedBuffer);
+
+  if (!authorized) {
+    res.status(401).json({
+      success: false,
+      message: "Operations authentication required.",
+    });
+    return;
+  }
+
+  next();
+};
+
 // API welcome endpoint
 app.get("/", (_req, res) => {
   res.json({
     success: true,
     message: "Welcome to WorkSphere API",
-    version: "1.0.0"
+    version: "1.0.0",
   });
 });
 
@@ -59,11 +106,17 @@ app.use("/api/v1/health", healthRoutes);
 
 app.use("/api/v1/auth", authRoutes);
 
-app.use("/api/v1/organizations", organizationRoutes);
+app.use(
+  "/api/v1/organizations",
+  organizationRoutes
+);
 
 app.use("/api/v1", teamRoutes);
 
-app.use("/api/v1/invitations", invitationRoutes);
+app.use(
+  "/api/v1/invitations",
+  invitationRoutes
+);
 
 app.use("/api/v1", projectRoutes);
 
@@ -80,7 +133,12 @@ app.use(
   notificationRoutes
 );
 
-app.use("/api/v1/queue", queueRoutes);
+// Protected queue diagnostics
+app.use(
+  "/api/v1/queue",
+  requireOperationsToken,
+  queueRoutes
+);
 
 app.use(
   "/api/v1/organizations/:organizationId/integrations",
@@ -97,15 +155,15 @@ app.use(
   integrationToolsRoutes
 );
 
-// Handle unknown routes
+// Unknown routes
 app.use((_req, res) => {
   res.status(404).json({
     success: false,
-    message: "API endpoint not found"
+    message: "API endpoint not found",
   });
 });
 
-// Centralized error handler
+// Centralized error handling
 app.use(errorHandler);
 
 export default app;

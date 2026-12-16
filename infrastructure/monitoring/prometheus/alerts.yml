@@ -1,0 +1,96 @@
+groups:
+  - name: worksphere-production-alerts
+
+    rules:
+      - alert: WorkSphereApiUnavailable
+
+        expr: up{job="worksphere-api"} == 0
+
+        for: 1m
+
+        labels:
+          severity: critical
+
+        annotations:
+          summary: WorkSphere API metrics unavailable
+
+          description: >
+            Prometheus cannot scrape the WorkSphere API.
+
+      - alert: WorkSphereHighErrorRate
+
+        expr: |
+          (
+            sum(rate(worksphere_http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(
+              sum(rate(worksphere_http_requests_total[5m])),
+              0.001
+            )
+          ) > 0.05
+
+        for: 5m
+
+        labels:
+          severity: warning
+
+        annotations:
+          summary: API error rate exceeds five percent
+
+          description: >
+            Investigate backend logs and dependency health.
+
+      - alert: WorkSphereHighLatency
+
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (
+              rate(worksphere_http_request_duration_seconds_bucket[5m])
+            )
+          ) > 2
+
+        for: 5m
+
+        labels:
+          severity: warning
+
+        annotations:
+          summary: API p95 latency exceeds two seconds
+
+      - alert: WorkSphereToolFailures
+
+        expr: |
+          sum(
+            increase(
+              worksphere_tool_executions_total{outcome="failed"}[10m]
+            )
+          ) >= 5
+
+        for: 1m
+
+        labels:
+          severity: warning
+
+        annotations:
+          summary: Repeated integration tool failures
+
+          description: >
+            Review tool execution logs and dependency availability.
+
+      - alert: WorkSphereWebhookFailures
+
+        expr: |
+          sum(
+            increase(
+              worksphere_webhook_deliveries_total{outcome=~"failed|error"}[10m]
+            )
+          ) >= 5
+
+        for: 1m
+
+        labels:
+          severity: warning
+
+        annotations:
+          summary: Repeated webhook delivery failures

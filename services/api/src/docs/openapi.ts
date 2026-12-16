@@ -4,7 +4,7 @@ export const openApiSpecification = {
   "info": {
     "title": "WorkSphere REST API",
     "version": "1.0.0",
-    "description": "Multi-tenant project and workflow management API. Endpoint inventory generated from Express route declarations. Authorization is enforced by the application."
+    "description": "Multi-tenant project and workflow management API. Endpoint inventory generated from Express route declarations. Authorization is enforced by the application. Operational diagnostics require separate authentication. Prometheus monitoring is available at /metrics and is protected by the monitoring middleware."
   },
   "servers": [
     {
@@ -87,6 +87,68 @@ export const openApiSpecification = {
         ],
         "summary": "GET /api/v1/health",
         "operationId": "get__api_v1_health",
+        "parameters": [],
+        "responses": {
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "500": {
+            "description": "Internal server error"
+          },
+          "2XX": {
+            "description": "Successful operation"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/health/live": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "GET /api/v1/health/live",
+        "operationId": "get__api_v1_health_live",
+        "parameters": [],
+        "responses": {
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "500": {
+            "description": "Internal server error"
+          },
+          "2XX": {
+            "description": "Successful operation"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/health/ready": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "GET /api/v1/health/ready",
+        "operationId": "get__api_v1_health_ready",
         "parameters": [],
         "responses": {
           "400": {
@@ -2221,11 +2283,19 @@ export const openApiSpecification = {
           "500": {
             "description": "Internal server error"
           },
+          "503": {
+            "description": "Operations authentication is not configured"
+          },
           "2XX": {
             "description": "Successful operation"
           }
         },
-        "security": []
+        "security": [
+          {
+            "operationsAuth": []
+          }
+        ],
+        "description": "Protected operational diagnostics. Requires the dedicated operations token."
       }
     },
     "/api/v1/organizations/{organizationId}/integrations": {
@@ -2791,6 +2861,11 @@ export const openApiSpecification = {
         "type": "apiKey",
         "in": "cookie",
         "name": "worksphere_refresh"
+      },
+      "operationsAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Dedicated operations token. This is not a normal user access token."
       }
     },
     "schemas": {
