@@ -1,0 +1,39 @@
+{
+  "assessment": 15,
+  "test": "Concurrent task updates",
+  "timestamp": "2026-12-16T11:11:56.660778+00:00",
+  "task_id": "cmxq10n4h0005lf37pldgkgro",
+  "before": {
+    "status": "TODO",
+    "version": 1
+  },
+  "requests": [
+    {
+      "request": "A",
+      "requested_status": "IN_PROGRESS",
+      "expected_version": 1,
+      "http_status": 200,
+      "message": "Task updated successfully",
+      "returned_version": 2
+    },
+    {
+      "request": "B",
+      "requested_status": "DONE",
+      "expected_version": 1,
+      "http_status": 409,
+      "message": "This task has been modified by another user. Refresh the task and try again.",
+      "returned_version": null
+    }
+  ],
+  "after": {
+    "status": "IN_PROGRESS",
+    "version": 2
+  },
+  "checks": {
+    "exactly_one_success_and_one_conflict": true,
+    "version_incremented_exactly_once": true,
+    "winning_status_persisted": true,
+    "winning_response_version_correct": true
+  },
+  "result": "PASS"
+}

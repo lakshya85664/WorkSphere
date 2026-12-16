@@ -724,7 +724,7 @@
             "url": "{{baseUrl}}/api/v1/organizations/{{organizationId}}/projects/{{projectId}}/tasks/{{taskId}}",
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n  \"status\": \"IN_PROGRESS\",\n  \"expectedVersion\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"

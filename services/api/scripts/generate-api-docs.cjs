@@ -511,6 +511,22 @@ for (const mount of routeMounts) {
       };
     }
 
+        // Optimistic task concurrency contract
+    if (
+      method === "patch" &&
+      /\/tasks\/\{taskId\}$/.test(fullPath)
+    ) {
+      operation.description =
+        "Updates a task using optimistic concurrency control. " +
+        "Provide the current task version as expectedVersion. " +
+        "Stale updates return HTTP 409 Conflict.";
+
+      operation.responses["409"] = {
+        description:
+          "Task version conflict. Refresh the task and retry.",
+      };
+    }
+
     // Request body documentation
     if (
       method === "post" ||
@@ -579,6 +595,70 @@ for (const mount of routeMounts) {
       throw new Error(
         `Duplicate route: ${method} ${fullPath}`
       );
+    }
+
+        if (
+      method === "patch" &&
+      /\/tasks\/\{taskId\}$/.test(fullPath)
+    ) {
+      operation.requestBody = {
+        required: true,
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              required: ["expectedVersion"],
+              properties: {
+                expectedVersion: {
+                  type: "integer",
+                  minimum: 1,
+                  maximum: 2147483647,
+                  description:
+                    "Current version of the task.",
+                },
+                title: {
+                  type: "string",
+                  minLength: 2,
+                  maxLength: 200,
+                },
+                description: {
+                  type: "string",
+                  nullable: true,
+                  maxLength: 10000,
+                },
+                status: {
+                  type: "string",
+                },
+                priority: {
+                  type: "string",
+                },
+                milestoneId: {
+                  type: "string",
+                  nullable: true,
+                },
+                assignedToMembershipId: {
+                  type: "string",
+                  nullable: true,
+                },
+                dueDate: {
+                  type: "string",
+                  format: "date-time",
+                  nullable: true,
+                },
+                position: {
+                  type: "integer",
+                  minimum: 0,
+                },
+              },
+              minProperties: 2,
+            },
+            example: {
+              status: "IN_PROGRESS",
+              expectedVersion: 1,
+            },
+          },
+        },
+      };
     }
 
     specification.paths[fullPath][method] = operation;
@@ -757,6 +837,18 @@ for (const route of discoveredRoutes) {
       };
 
       variables.add("projectId");
+    }
+
+        if (
+      route.operation.requestBody
+        ?.content?.["application/json"]
+        ?.schema?.required
+        ?.includes("expectedVersion")
+    ) {
+      body = {
+        status: "IN_PROGRESS",
+        expectedVersion: 1,
+      };
     }
 
     request.body = {

@@ -1,0 +1,26 @@
+{
+  "assessment": 15,
+  "incident": "Duplicate background job",
+  "correlationId": "c5508f3b-69bb-4311-9583-9d5d0208261b",
+  "timestamp": "2026-12-16T11:18:42.436Z",
+  "queue": "worksphere-task-events",
+  "jobId": "212986f0-e418-4133-95df-566577a32262",
+  "before": {
+    "state": "completed",
+    "attemptsMade": 1,
+    "finishedOn": 1797419257404
+  },
+  "after": {
+    "state": "completed",
+    "attemptsMade": 1,
+    "finishedOn": 1797419257404
+  },
+  "checks": {
+    "same_job_id": true,
+    "original_job_remained_completed": true,
+    "no_additional_execution": true,
+    "completion_timestamp_unchanged": true,
+    "original_payload_preserved": true
+  },
+  "result": "PASS"
+}

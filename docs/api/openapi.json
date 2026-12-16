@@ -1604,6 +1604,9 @@
           "404": {
             "description": "Resource not found"
           },
+          "409": {
+            "description": "Task version conflict. Refresh the task and retry."
+          },
           "500": {
             "description": "Internal server error"
           },
@@ -1611,14 +1614,62 @@
             "description": "Successful operation"
           }
         },
+        "description": "Updates a task using optimistic concurrency control. Provide the current task version as expectedVersion. Stale updates return HTTP 409 Conflict.",
         "requestBody": {
-          "required": false,
-          "description": "Generic request body. Refer to the controller and validation schema for exact fields.",
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "expectedVersion"
+                ],
+                "properties": {
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647,
+                    "description": "Current version of the task."
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 200
+                  },
+                  "description": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 10000
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "priority": {
+                    "type": "string"
+                  },
+                  "milestoneId": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "assignedToMembershipId": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "format": "date-time",
+                    "nullable": true
+                  },
+                  "position": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "minProperties": 2
+              },
+              "example": {
+                "status": "IN_PROGRESS",
+                "expectedVersion": 1
               }
             }
           }

@@ -1,0 +1,68 @@
+{
+  "assessment": 15,
+  "incident": "Attempted cross-tenant access",
+  "timestamp": "2026-12-16T11:21:36.718555+00:00",
+  "authorized_organization_count": 2,
+  "foreign_project_exists": true,
+  "root_cause": "Simulated unauthorized tenant and project identifier substitution",
+  "containment": "Server-side membership and tenant ownership validation",
+  "total_tests": 6,
+  "passed": 6,
+  "failed": 0,
+  "tests": [
+    {
+      "test": "Authorized project access",
+      "expected_status": [
+        200
+      ],
+      "actual_status": 200,
+      "result": "PASS"
+    },
+    {
+      "test": "Foreign organization access",
+      "expected_status": [
+        403,
+        404
+      ],
+      "actual_status": 403,
+      "result": "PASS"
+    },
+    {
+      "test": "Foreign project access",
+      "expected_status": [
+        403,
+        404
+      ],
+      "actual_status": 403,
+      "result": "PASS"
+    },
+    {
+      "test": "Foreign task collection access",
+      "expected_status": [
+        403,
+        404
+      ],
+      "actual_status": 403,
+      "result": "PASS"
+    },
+    {
+      "test": "Project ID substitution",
+      "expected_status": [
+        403,
+        404
+      ],
+      "actual_status": 404,
+      "result": "PASS"
+    },
+    {
+      "test": "Task collection ID substitution",
+      "expected_status": [
+        403,
+        404
+      ],
+      "actual_status": 404,
+      "result": "PASS"
+    }
+  ],
+  "result": "PASS"
+}

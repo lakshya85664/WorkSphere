@@ -244,6 +244,7 @@ model Task {
   priority               TaskPriority @default(MEDIUM)
   assignedToMembershipId String?
   createdByMembershipId  String
+  version                Int          @default(1)
   dueDate                DateTime?
   completedAt            DateTime?
   position               Int          @default(0)
